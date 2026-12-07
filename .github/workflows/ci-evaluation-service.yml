@@ -2,13 +2,13 @@ name: CI & DevSecOps - evaluation-service (Go)
 
 on:
   pull_request:
-    branches: [main]
+    branches: [master]
     paths:
       - "app/evaluation-service/**"
       - ".github/workflows/ci-evaluation-service.yml"
       - ".github/workflows/_reusable-go-devsecops.yml"
   push:
-    branches: [main]
+    branches: [master]
     paths:
       - "app/evaluation-service/**"
       - ".github/workflows/ci-evaluation-service.yml"

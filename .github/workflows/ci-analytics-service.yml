@@ -2,14 +2,14 @@ name: CI & DevSecOps - analytics-service (Python)
 
 on:
   pull_request:
-    branches: [main]
+    branches: [master]
     paths:
       - "app/analytics-service/**"
       - "app/.flake8"
       - ".github/workflows/ci-analytics-service.yml"
       - ".github/workflows/_reusable-python-devsecops.yml"
   push:
-    branches: [main]
+    branches: [master]
     paths:
       - "app/analytics-service/**"
       - "app/.flake8"

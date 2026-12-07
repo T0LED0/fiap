@@ -24,7 +24,7 @@ inputs = {
   enable_github_oidc   = true
   create_oidc_provider = get_env("CREATE_GITHUB_OIDC_PROVIDER", "true") == "true"
   github_repository    = get_env("GITHUB_REPOSITORY", "T0LED0/fiap")
-  github_branch        = get_env("GITHUB_BRANCH", "main")
+  github_branch        = get_env("GITHUB_BRANCH", "master")
   ecr_repository_arns  = values(dependency.ecr.outputs.repository_arns)
   lab_role_arn         = get_env("AWS_LAB_ROLE_ARN", "")
 }

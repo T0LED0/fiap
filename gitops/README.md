@@ -36,7 +36,7 @@ gitops/
 ## 🔗 Repositório Git Configurado (`repoURL`)
 
 Os manifestos em `gitops/argocd/` já estão configurados para o repositório oficial do projeto:
-- **`https://github.com/T0LED0/fiap.git`** (branch `main`)
+- **`https://github.com/T0LED0/fiap.git`** (branch `master`)
 
 Caso precise apontar para outro fork/repositório:
 
@@ -62,7 +62,7 @@ find gitops/argocd -name "*.yaml" -exec sed -i '' "s|https://github.com/T0LED0/f
    - `wave 0`: `auth-service`
    - `wave 1`: `flag-service` e `targeting-service`
    - `wave 2`: `evaluation-service` e `analytics-service` (com `ignoreDifferences` em `/spec/replicas` para não conflitar com HPA/KEDA).
-4. **Atualização Automática pelo CI:** Ao realizar push na `main`, cada pipeline em `.github/workflows/` envia a nova imagem `v1.0.0-<short-sha>` para o Amazon ECR e atualiza automaticamente a linha `image:` no `gitops/<service>/deployment.yaml` correspondente (`[skip ci]`).
+4. **Atualização Automática pelo CI:** Ao realizar push na `master`, cada pipeline em `.github/workflows/` envia a nova imagem `v1.0.0-<short-sha>` para o Amazon ECR e atualiza automaticamente a linha `image:` no `gitops/<service>/deployment.yaml` correspondente (`[skip ci]`).
 5. **Reconciliação Automática (ArgoCD):** O ArgoCD detecta o commit no Git e realiza o rolling update no EKS automaticamente (`prune: true`, `selfHeal: true`).
 
 ---

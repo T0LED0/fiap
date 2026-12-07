@@ -31,7 +31,7 @@ variable "github_repository" {
 variable "github_branch" {
   type        = string
   description = "Default branch allowed to push images to ECR"
-  default     = "main"
+  default     = "master"
 }
 
 variable "ecr_repository_arns" {

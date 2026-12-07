@@ -2,14 +2,14 @@ name: CI & DevSecOps - flag-service (Python)
 
 on:
   pull_request:
-    branches: [main]
+    branches: [master]
     paths:
       - "app/flag-service/**"
       - "app/.flake8"
       - ".github/workflows/ci-flag-service.yml"
       - ".github/workflows/_reusable-python-devsecops.yml"
   push:
-    branches: [main]
+    branches: [master]
     paths:
       - "app/flag-service/**"
       - "app/.flake8"

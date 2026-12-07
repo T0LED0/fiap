@@ -121,7 +121,7 @@ variable "gitops_repo_url" {
 variable "gitops_target_revision" {
   type        = string
   description = "Git branch or revision tracked by ArgoCD"
-  default     = "main"
+  default     = "master"
 }
 
 variable "gitops_apps_path" {

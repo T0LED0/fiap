@@ -11,7 +11,7 @@ spec:
   project: togglemaster
   source:
     repoURL: https://github.com/T0LED0/fiap.git
-    targetRevision: main
+    targetRevision: master
     path: gitops/base
   destination:
     server: https://kubernetes.default.svc

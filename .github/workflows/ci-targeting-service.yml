@@ -2,14 +2,14 @@ name: CI & DevSecOps - targeting-service (Python)
 
 on:
   pull_request:
-    branches: [main]
+    branches: [master]
     paths:
       - "app/targeting-service/**"
       - "app/.flake8"
       - ".github/workflows/ci-targeting-service.yml"
       - ".github/workflows/_reusable-python-devsecops.yml"
   push:
-    branches: [main]
+    branches: [master]
     paths:
       - "app/targeting-service/**"
       - "app/.flake8"
