@@ -1,0 +1,199 @@
+# ToggleMaster — IaC, DevSecOps CI/CD & GitOps (FIAP Fase 3)
+
+> **FIAP — Pós-Graduação em DevOps & Cloud Architecture (POSTECH)**  
+> **Tech Challenge — Fase 3**  
+> *"Se não está no código, não existe."*
+
+---
+
+## 👥 Integrantes do Grupo
+
+| Nome do Aluno | RM |
+| :--- | :---: |
+| **Kayky Santos da Cunha Couto** | `rm376244` |
+| **Lúcio Alves Toledo** | `rm375870` |
+| **Bruno Alexandre Manoel de Freitas** | `rm376273` |
+| **Beatriz da Silva Castro** | `rm376696` |
+
+---
+
+## 📖 Sobre o Projeto
+
+O **ToggleMaster** é uma plataforma distribuída de gerenciamento e avaliação de **Feature Flags** composta por **5 microsserviços independentes** em Go e Python:
+
+| Microsserviço | Linguagem | Responsabilidade | Data Store / Integração |
+| :--- | :---: | :--- | :--- |
+| **`auth-service`** | Go | Geração e validação de API Keys (SHA-256 + `ConstantTimeCompare`) | RDS PostgreSQL (`auth_db`) |
+| **`flag-service`** | Python (Flask) | CRUD de definições de feature flags | RDS PostgreSQL (`flags_db`) |
+| **`targeting-service`** | Python (Flask) | Regras de segmentação e rollout percentual | RDS PostgreSQL (`targeting_db`) |
+| **`evaluation-service`** | Go | Hot path de avaliação de flags em baixa latência | ElastiCache Redis + Amazon SQS |
+| **`analytics-service`** | Python (Worker) | Consumo assíncrono de eventos e persistência analítica | Amazon SQS + Amazon DynamoDB |
+
+Na **Fase 3**, eliminamos completamente operações manuais (`kubectl apply` local, provisionamento no console, credenciais em texto puro e deploy sem validação de segurança), automatizando toda a infraestrutura e o ciclo de entrega com **Terraform/OpenTofu + Terragrunt**, **GitHub Actions (DevSecOps)** e **ArgoCD (GitOps)**.
+
+---
+
+## 🏛️ Arquitetura Fim-a-Fim (IaC + DevSecOps + GitOps)
+
+```mermaid
+flowchart LR
+    subgraph Dev ["Fluxo de Desenvolvimento"]
+        PR["Pull Request / Push (master)"]
+    end
+
+    subgraph CI ["GitHub Actions (5 Pipelines DevSecOps)"]
+        Test["1. Build & Unit Test\n(go test / pytest)"]
+        Lint["2. Linter\n(golangci-lint / flake8)"]
+        Sec["3. Security Scan (Bloqueia CRITICAL)\nSCA: Trivy fs | SAST: gosec / bandit"]
+        Img["4. Docker Build & Container Scan\nTrivy image -> OIDC Push ECR (v1.0.0-sha)"]
+        Bump["5. Auto-Bump GitOps\ngitops/<service>/deployment.yaml [skip ci]"]
+        Test --> Lint --> Sec --> Img --> Bump
+    end
+
+    subgraph IaC ["Terraform / OpenTofu + Terragrunt (fase3)"]
+        TF["11 Módulos AWS\n(VPC, EKS, 3x RDS, Redis, SQS, DynamoDB,\n5x ECR, GitHub OIDC, Cluster Add-ons)"]
+        S3["S3 Remote State\n(encrypt + use_lockfile = true)"]
+        TF --- S3
+    end
+
+    subgraph AWS ["AWS Cloud (EKS + Serviços Gerenciados)"]
+        ECR["Amazon ECR\n(5 Repos IMMUTABLE)"]
+        SM["AWS Secrets Manager\n+ KMS + IRSA"]
+        Argo["ArgoCD\n(Auto-Sync: prune + selfHeal)"]
+        K8s["Namespace togglemaster\n5 Microsserviços + ESO + Traefik v3\n+ HPA + KEDA"]
+        Data["3x RDS PostgreSQL\nElastiCache Redis\nSQS + DynamoDB"]
+
+        Argo -->|Sync automático| K8s
+        ECR -->|Pull v1.0.0-sha| K8s
+        SM -->|External Secrets via IRSA| K8s
+        K8s --> Data
+    end
+
+    PR --> Test
+    Img --> ECR
+    Bump -->|Commit na master| Argo
+    TF -->|Provisiona| AWS
+```
+
+---
+
+## 📁 Estrutura do Repositório
+
+```text
+.
+├── .github/workflows/           # Pipelines CI & DevSecOps (2 reutilizáveis + 5 microsserviços)
+│   ├── _reusable-go-devsecops.yml
+│   ├── _reusable-python-devsecops.yml
+│   ├── ci-auth-service.yml
+│   ├── ci-evaluation-service.yml
+│   ├── ci-flag-service.yml
+│   ├── ci-targeting-service.yml
+│   └── ci-analytics-service.yml
+├── app/                         # Código-fonte, testes unitários, Dockerfiles e Docker Compose local
+│   ├── auth-service/            # Go + handlers_test.go + Dockerfile multi-stage non-root
+│   ├── evaluation-service/      # Go + evaluator_test.go + Dockerfile multi-stage non-root
+│   ├── flag-service/            # Python + test_app.py + Dockerfile multi-stage non-root
+│   ├── targeting-service/       # Python + test_app.py + Dockerfile multi-stage non-root
+│   ├── analytics-service/       # Python + test_app.py + Dockerfile multi-stage non-root
+│   ├── docker-compose.yml       # Laboratório local completo (9 contêineres com Floci)
+│   └── scripts/                 # Scripts de validação local e E2E
+├── gitops/                      # Repositório/pasta dedicada de manifestos Kubernetes (ArgoCD)
+│   ├── base/                    # ExternalSecrets, DB Init Job, KEDA, HPA e Traefik Gateway API
+│   ├── auth-service/            # Deployment (tag atualizada pelo CI) + Service porta 80
+│   ├── flag-service/
+│   ├── targeting-service/
+│   ├── evaluation-service/
+│   ├── analytics-service/
+│   └── argocd/                  # AppProject, root-app e 6 Applications (auto-sync)
+├── terraform/                   # Infraestrutura como Código modularizada (OpenTofu + Terragrunt)
+│   ├── modules/aws/             # vpc, security-groups, eks, rds, elasticache, sqs, dynamodb, ecr, budget, github-oidc, cluster-addons
+│   ├── site/aws/fiap/fase3/     # Stage oficial Fase 3 (11 módulos em DAG + S3 use_lockfile)
+│   └── tools/                   # 1-prepare.sh e 2-terragrunt.sh
+├── .agents/                     # Diretrizes e skills do squad de agentes
+└── AGENTS.md                    # Guia operacional do projeto
+```
+
+---
+
+## 🧱 Pilares Implementados
+
+### 1. Infraestrutura como Código (`terraform/`)
+- **100% via código:** VPC Multi-AZ (Subnets Públicas/Privadas, IGW, NAT Gateway e Route Tables), Security Groups, EKS com Managed Node Group Spot, **3x RDS PostgreSQL**, **ElastiCache Redis**, **SQS**, **DynamoDB (`ToggleMasterAnalytics`)**, **5x ECR (`IMMUTABLE` + Lifecycle Policy)** e **AWS Budget ($30 USD)**.
+- **Estado Remoto Obrigatório:** `terraform.tfstate` armazenado em Bucket S3 criptografado (`AES256`), versionado, com acesso público bloqueado e lock nativo (`use_lockfile = true`).
+- **IAM & AWS Academy:** Suporte completo a **IAM Roles dedicadas** (Conta Padrão — IRSA/OIDC, AWS Secrets Manager e GitHub Actions OIDC) com fallback opcional via variável `AWS_LAB_ROLE_ARN` para contas **AWS Academy (`LabRole`)**.
+- **Add-ons Declarativos (`cluster-addons`):** Provisiona via providers Terraform `helm` e `kubernetes` o **Metrics Server**, **External Secrets Operator (ESO)**, **KEDA**, **Traefik v3 (Gateway API + AWS NLB)** e **ArgoCD** (com bootstrap automático App-of-Apps).
+- Consulte mais detalhes em [terraform/README.md](terraform/README.md).
+
+### 2. Pipeline CI & DevSecOps (`.github/workflows/`)
+Cada um dos 5 microsserviços possui um workflow dedicado acionado em **Pull Request** e **Push na `master`**:
+
+1. **Build & Unit Test:** `go test -v -race ./...` + build estático (Go) e `py_compile` + `pytest -v` (Python).
+2. **Linter / Static Analysis:** `golangci-lint` (Go) e `flake8` (Python).
+3. **Security Scan (SCA & SAST — Bloqueante):**
+   - **SCA:** `Trivy fs` escaneando vulnerabilidades em dependências e segredos (`exit-code: "1"` em `CRITICAL`).
+   - **SAST:** `gosec` (Go) e `bandit` (Python) bloqueando achados `HIGH`/`CRITICAL`.
+4. **Docker Build, Container Scan & Push ECR:** Build multi-stage + `Trivy image` bloqueando `CRITICAL` + login no Amazon ECR via **OIDC** (`AWS_ROLE_TO_ASSUME`) + push com tag imutável por commit hash (`v1.0.0-<short-sha>`).
+5. **Atualização Automática do GitOps:** Atualiza a imagem em `gitops/<service>/deployment.yaml` e realiza commit na `master` com `[skip ci]` e controle de concorrência (`git pull --rebase`).
+
+### 3. Entrega Contínua (CD) & GitOps (`gitops/`)
+- **Zero `kubectl apply` manual:** O ArgoCD monitora `gitops/argocd/apps` e sincroniza automaticamente `togglemaster-base` + os **5 microsserviços** (`prune: true`, `selfHeal: true`).
+- **Zero Segredos no Git:** Credenciais de RDS, Redis e chaves de API ficam no **AWS Secrets Manager** e são sincronizadas em runtime via **ESO + IRSA** (`ExternalSecret`).
+- **Hardening Kubernetes:** Todos os Deployments executam com `runAsNonRoot: true` (`UID 10001`), `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`, `requests`/`limits`, probes `/health` na porta `80` e `ignoreDifferences` em `/spec/replicas` para harmonia com **HPA** e **KEDA**.
+- Consulte mais detalhes em [gitops/README.md](gitops/README.md).
+
+---
+
+## 🚀 Como Executar
+
+### 1. Provisionar Infraestrutura AWS e ArgoCD (Terraform + Terragrunt)
+```bash
+# 1. Instalar OpenTofu (>= 1.10), Terragrunt, direnv, AWS CLI e criar bucket S3 de state remoto
+cd terraform/tools
+./1-prepare.sh
+
+# 2. Configurar credenciais locais (arquivo ignorado pelo .gitignore)
+cp ../site/aws/fiap/.envrc_example ../site/aws/fiap/.envrc
+# Edite terraform/site/aws/fiap/.envrc com suas credenciais AWS
+
+# 3. Planejar e aplicar o stage fase3 (11 módulos em DAG)
+./2-terragrunt.sh -e fiap -s fase3 -c plan
+./2-terragrunt.sh -e fiap -s fase3 -c apply --auto-approve
+```
+
+### 2. Configurar GitHub Actions no Repositório
+1. Em **Settings → Actions → General → Workflow permissions**, habilite **Read and write permissions**.
+2. Em **Settings → Secrets and variables → Actions**, adicione o secret `AWS_ROLE_TO_ASSUME` com o ARN gerado pelo módulo `github-oidc` *(ou `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` e `AWS_SESSION_TOKEN` caso utilize AWS Academy)*.
+
+### 3. Acessar a Interface Web do ArgoCD
+```bash
+# Obter senha inicial do usuário admin
+kubectl -n argocd get secret argocd-initial-admin-secret \
+  -o jsonpath='{.data.password}' | base64 -d && echo
+
+# Port-forward local -> http://localhost:8080
+kubectl port-forward svc/argocd-server -n argocd 8080:80
+```
+
+### 4. Validar Aplicações (EKS ou Laboratório Local)
+```bash
+# Teste E2E no cluster EKS via Load Balancer do Traefik
+./app/scripts/test-app.sh
+
+# Ou subir o laboratório local completo (9 contêineres com Floci emulando SQS/DynamoDB)
+docker compose -f app/docker-compose.yml up --build -d
+./app/scripts/validate-local.sh
+```
+
+### 5. Destruir Infraestrutura ao Finalizar os Testes (FinOps)
+```bash
+cd terraform/tools
+./2-terragrunt.sh -e fiap -s fase3 -c destroy --auto-approve
+```
+
+---
+
+## 📚 Referências Adicionais
+
+- **Infraestrutura IaC (Terraform/Terragrunt):** [terraform/README.md](terraform/README.md)
+- **Manifestos GitOps & ArgoCD:** [gitops/README.md](gitops/README.md)
+- **Guia de Agentes & Qualidade:** [AGENTS.md](AGENTS.md)
