@@ -1,0 +1,233 @@
+import logging
+import os
+import sys
+from functools import wraps
+
+import psycopg2
+import requests
+from dotenv import load_dotenv
+from flask import Flask, jsonify, request
+from psycopg2 import sql
+from psycopg2.extras import Json, RealDictCursor
+from psycopg2.pool import SimpleConnectionPool
+
+logging.basicConfig(level=logging.INFO)
+log = logging.getLogger(__name__)
+
+load_dotenv()
+
+app = Flask(__name__)
+
+DATABASE_URL = os.getenv("DATABASE_URL")
+AUTH_SERVICE_URL = os.getenv("AUTH_SERVICE_URL")
+pool = None
+
+
+def init_pool():
+    """Inicializa o pool de conexões com o PostgreSQL."""
+    global pool
+    if not DATABASE_URL or not AUTH_SERVICE_URL:
+        log.critical("Erro: DATABASE_URL e AUTH_SERVICE_URL devem ser definidos.")
+        sys.exit(1)
+    try:
+        pool = SimpleConnectionPool(1, 5, dsn=DATABASE_URL)
+        log.info("Pool de conexões com o PostgreSQL (targeting) inicializado.")
+    except psycopg2.OperationalError as exc:
+        log.critical("Erro fatal ao conectar ao PostgreSQL: %s", exc)
+        sys.exit(1)
+
+
+if os.getenv("TESTING", "").lower() != "true":
+    init_pool()
+
+
+def require_auth(func):
+    """Valida a chave de API contra o auth-service."""
+    @wraps(func)
+    def decorated(*args, **kwargs):
+        auth_header = request.headers.get("Authorization")
+        if not auth_header:
+            return jsonify({"error": "Authorization header obrigatório"}), 401
+
+        auth_url = AUTH_SERVICE_URL or os.getenv("AUTH_SERVICE_URL", "")
+        try:
+            validate_url = f"{auth_url}/validate"
+            response = requests.get(
+                validate_url,
+                headers={"Authorization": auth_header},
+                timeout=3,
+            )
+
+            if response.status_code != 200:
+                log.warning("Falha na validação da chave (status: %s)", response.status_code)
+                return jsonify({"error": "Chave de API inválida"}), 401
+
+        except requests.exceptions.Timeout:
+            log.error("Timeout ao conectar com o auth-service")
+            return jsonify({"error": "Serviço de autenticação indisponível (timeout)"}), 504
+        except requests.exceptions.RequestException as exc:
+            log.error("Erro ao conectar com o auth-service: %s", exc)
+            return jsonify({"error": "Serviço de autenticação indisponível"}), 503
+
+        return func(*args, **kwargs)
+
+    return decorated
+
+
+@app.route("/health")
+def health():
+    return jsonify({"status": "ok"})
+
+
+@app.route("/rules", methods=["POST"])
+@require_auth
+def create_rule():
+    """Cria uma nova regra de segmentação para uma flag."""
+    data = request.get_json()
+    if not data or "flag_name" not in data or "rules" not in data:
+        return jsonify({"error": "'flag_name' e 'rules' (JSON) são obrigatórios"}), 400
+
+    flag_name = data["flag_name"]
+    rules_obj = data["rules"]
+    is_enabled = data.get("is_enabled", True)
+
+    conn = None
+    cur = None
+    try:
+        conn = pool.getconn()
+        cur = conn.cursor(cursor_factory=RealDictCursor)
+        cur.execute(
+            "INSERT INTO targeting_rules (flag_name, is_enabled, rules, created_at, updated_at) "
+            "VALUES (%s, %s, %s, NOW(), NOW()) RETURNING *",
+            (flag_name, is_enabled, Json(rules_obj)),
+        )
+        new_rule = cur.fetchone()
+        conn.commit()
+        log.info("Regra para '%s' criada com sucesso.", flag_name)
+        return jsonify(new_rule), 201
+    except psycopg2.IntegrityError:
+        if conn:
+            conn.rollback()
+        log.warning("Tentativa de criar regra duplicada: '%s'", flag_name)
+        return jsonify({"error": f"Regra para a flag '{flag_name}' já existe"}), 409
+    except Exception as exc:
+        if conn:
+            conn.rollback()
+        log.error("Erro ao criar regra: %s", exc)
+        return jsonify({"error": "Erro interno do servidor", "details": str(exc)}), 500
+    finally:
+        if cur:
+            cur.close()
+        if conn:
+            pool.putconn(conn)
+
+
+@app.route("/rules/<string:flag_name>", methods=["GET"])
+@require_auth
+def get_rule(flag_name):
+    """Busca uma regra de segmentação pelo nome da flag."""
+    conn = None
+    cur = None
+    try:
+        conn = pool.getconn()
+        cur = conn.cursor(cursor_factory=RealDictCursor)
+        cur.execute("SELECT * FROM targeting_rules WHERE flag_name = %s", (flag_name,))
+        rule = cur.fetchone()
+        if not rule:
+            return jsonify({"error": "Regra não encontrada"}), 404
+        return jsonify(rule)
+    except Exception as exc:
+        log.error("Erro ao buscar regra '%s': %s", flag_name, exc)
+        return jsonify({"error": "Erro interno do servidor", "details": str(exc)}), 500
+    finally:
+        if cur:
+            cur.close()
+        if conn:
+            pool.putconn(conn)
+
+
+@app.route("/rules/<string:flag_name>", methods=["PUT"])
+@require_auth
+def update_rule(flag_name):
+    """Atualiza a regra de segmentação de uma flag."""
+    data = request.get_json()
+    if not data:
+        return jsonify({"error": "Corpo da requisição obrigatório"}), 400
+
+    fields = []
+    values = []
+
+    if "rules" in data:
+        fields.append(sql.SQL("rules = %s"))
+        values.append(Json(data["rules"]))
+    if "is_enabled" in data:
+        fields.append(sql.SQL("is_enabled = %s"))
+        values.append(data["is_enabled"])
+
+    if not fields:
+        return jsonify({"error": "Pelo menos um campo ('rules', 'is_enabled') é obrigatório"}), 400
+
+    values.append(flag_name)
+    query = sql.SQL("UPDATE targeting_rules SET {} WHERE flag_name = %s RETURNING *").format(
+        sql.SQL(", ").join(fields)
+    )
+
+    conn = None
+    cur = None
+    try:
+        conn = pool.getconn()
+        cur = conn.cursor(cursor_factory=RealDictCursor)
+        cur.execute(query, tuple(values))
+
+        if cur.rowcount == 0:
+            return jsonify({"error": "Regra não encontrada"}), 404
+
+        updated_rule = cur.fetchone()
+        conn.commit()
+        log.info("Regra para '%s' atualizada com sucesso.", flag_name)
+        return jsonify(updated_rule), 200
+    except Exception as exc:
+        if conn:
+            conn.rollback()
+        log.error("Erro ao atualizar regra '%s': %s", flag_name, exc)
+        return jsonify({"error": "Erro interno do servidor", "details": str(exc)}), 500
+    finally:
+        if cur:
+            cur.close()
+        if conn:
+            pool.putconn(conn)
+
+
+@app.route("/rules/<string:flag_name>", methods=["DELETE"])
+@require_auth
+def delete_rule(flag_name):
+    """Deleta a regra de segmentação de uma flag."""
+    conn = None
+    cur = None
+    try:
+        conn = pool.getconn()
+        cur = conn.cursor()
+        cur.execute("DELETE FROM targeting_rules WHERE flag_name = %s", (flag_name,))
+
+        if cur.rowcount == 0:
+            return jsonify({"error": "Regra não encontrada"}), 404
+
+        conn.commit()
+        log.info("Regra para '%s' deletada com sucesso.", flag_name)
+        return "", 204
+    except Exception as exc:
+        if conn:
+            conn.rollback()
+        log.error("Erro ao deletar regra '%s': %s", flag_name, exc)
+        return jsonify({"error": "Erro interno do servidor", "details": str(exc)}), 500
+    finally:
+        if cur:
+            cur.close()
+        if conn:
+            pool.putconn(conn)
+
+
+if __name__ == "__main__":
+    host = os.getenv("HOST", "127.0.0.1")
+    port = int(os.getenv("PORT", "8003"))
+    app.run(host=host, port=port, debug=False)

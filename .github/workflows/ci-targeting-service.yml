@@ -1,0 +1,30 @@
+name: CI & DevSecOps - targeting-service (Python)
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/targeting-service/**"
+      - "app/.flake8"
+      - ".github/workflows/ci-targeting-service.yml"
+      - ".github/workflows/_reusable-python-devsecops.yml"
+  push:
+    branches: [main]
+    paths:
+      - "app/targeting-service/**"
+      - "app/.flake8"
+      - ".github/workflows/ci-targeting-service.yml"
+      - ".github/workflows/_reusable-python-devsecops.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+  pull-requests: read
+
+jobs:
+  pipeline:
+    uses: ./.github/workflows/_reusable-python-devsecops.yml
+    with:
+      service_name: targeting-service
+    secrets: inherit

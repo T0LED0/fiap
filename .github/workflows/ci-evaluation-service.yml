@@ -1,0 +1,28 @@
+name: CI & DevSecOps - evaluation-service (Go)
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/evaluation-service/**"
+      - ".github/workflows/ci-evaluation-service.yml"
+      - ".github/workflows/_reusable-go-devsecops.yml"
+  push:
+    branches: [main]
+    paths:
+      - "app/evaluation-service/**"
+      - ".github/workflows/ci-evaluation-service.yml"
+      - ".github/workflows/_reusable-go-devsecops.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+  pull-requests: read
+
+jobs:
+  pipeline:
+    uses: ./.github/workflows/_reusable-go-devsecops.yml
+    with:
+      service_name: evaluation-service
+    secrets: inherit

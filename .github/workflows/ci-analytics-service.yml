@@ -1,0 +1,30 @@
+name: CI & DevSecOps - analytics-service (Python)
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/analytics-service/**"
+      - "app/.flake8"
+      - ".github/workflows/ci-analytics-service.yml"
+      - ".github/workflows/_reusable-python-devsecops.yml"
+  push:
+    branches: [main]
+    paths:
+      - "app/analytics-service/**"
+      - "app/.flake8"
+      - ".github/workflows/ci-analytics-service.yml"
+      - ".github/workflows/_reusable-python-devsecops.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+  pull-requests: read
+
+jobs:
+  pipeline:
+    uses: ./.github/workflows/_reusable-python-devsecops.yml
+    with:
+      service_name: analytics-service
+    secrets: inherit

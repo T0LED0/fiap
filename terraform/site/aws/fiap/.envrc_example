@@ -1,0 +1,27 @@
+# Herda variaveis do .envrc pai
+source_up_if_exists
+
+# Autenticacao AWS provider
+export AWS_ACCESS_KEY_ID=''
+export AWS_SECRET_ACCESS_KEY=''
+export AWS_DEFAULT_REGION='us-east-2'
+
+# Opcional — apenas se utilizar AWS Academy (desabilita criacao de IAM Roles e usa LabRole)
+# export AWS_SESSION_TOKEN=''
+# export AWS_LAB_ROLE_ARN='arn:aws:iam::<ACCOUNT_ID>:role/LabRole'
+
+# Password RDS (deixe vazio para gerar senha aleatoria salva no AWS Secrets Manager)
+export DB_PASSWORD=''
+
+# Alerta de orcamento (AWS Budget)
+export AWS_BUDGET_EMAIL=''
+
+# Fase 3 — GitHub Actions OIDC (formato owner/repo) para push no ECR sem Access Keys
+export GITHUB_REPOSITORY='T0LED0/fiap'
+export GITHUB_BRANCH='main'
+export CREATE_GITHUB_OIDC_PROVIDER='true'
+
+# Fase 3 — GitOps / ArgoCD (URL HTTPS do repositorio contendo gitops/argocd/apps)
+export GITOPS_REPO_URL='https://github.com/T0LED0/fiap.git'
+export GITOPS_TARGET_REVISION='main'
+export ARGOCD_SERVICE_TYPE='ClusterIP'

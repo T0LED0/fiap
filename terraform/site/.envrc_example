@@ -1,0 +1,5 @@
+# Terragrunt cache compartilhado
+ export TG_DOWNLOAD_DIR="${HOME}/.cache/terragrunt"
+
+# Github TOKEN
+ export GITHUB_TOKEN=""

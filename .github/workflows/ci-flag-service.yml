@@ -1,0 +1,30 @@
+name: CI & DevSecOps - flag-service (Python)
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/flag-service/**"
+      - "app/.flake8"
+      - ".github/workflows/ci-flag-service.yml"
+      - ".github/workflows/_reusable-python-devsecops.yml"
+  push:
+    branches: [main]
+    paths:
+      - "app/flag-service/**"
+      - "app/.flake8"
+      - ".github/workflows/ci-flag-service.yml"
+      - ".github/workflows/_reusable-python-devsecops.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+  pull-requests: read
+
+jobs:
+  pipeline:
+    uses: ./.github/workflows/_reusable-python-devsecops.yml
+    with:
+      service_name: flag-service
+    secrets: inherit
