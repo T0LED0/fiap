@@ -14,10 +14,11 @@
 set -euo pipefail
 
 # ---------------------------------------------------------------------------
-# Versões fixas — ajuste conforme necessário
+# Versões alvo — padrão "latest" (resolve dinamicamente a mais recente)
+# Pode ser sobrescrito via env var (ex: OPENTOFU_VERSION=1.11.0 ./1-prepare.sh)
 # ---------------------------------------------------------------------------
-OPENTOFU_VERSION="${OPENTOFU_VERSION:-1.10.6}"
-TERRAGRUNT_VERSION="${TERRAGRUNT_VERSION:-0.77.20}"
+OPENTOFU_VERSION="${OPENTOFU_VERSION:-latest}"
+TERRAGRUNT_VERSION="${TERRAGRUNT_VERSION:-latest}"
 
 # ---------------------------------------------------------------------------
 # Cores e helpers de output
@@ -89,6 +90,45 @@ is_installed() {
 }
 
 # ---------------------------------------------------------------------------
+# Descobrir a versão mais recente de um repositório GitHub (sem rate-limit da API)
+# ---------------------------------------------------------------------------
+get_latest_github_release() {
+  local repo="$1"
+  local effective_url tag
+
+  effective_url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/${repo}/releases/latest" 2>/dev/null || true)"
+  tag="${effective_url##*/}"
+  tag="${tag#v}"
+
+  if [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+    echo "$tag"
+    return 0
+  fi
+
+  # Fallback via GitHub API caso o redirect não retorne a tag
+  tag="$(curl -fsSL "https://api.github.com/repos/${repo}/releases/latest" 2>/dev/null \
+    | grep -m1 '"tag_name"' | sed -E 's/.*"v?([^"]+)".*/\1/' || true)"
+  if [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+    echo "$tag"
+    return 0
+  fi
+
+  return 1
+}
+
+# Instala ou atualiza uma fórmula Homebrew para a versão mais recente (macOS)
+_brew_install_or_upgrade() {
+  local formula="$1"
+  if brew list --formula "$formula" &>/dev/null; then
+    info "Atualizando ${formula} via Homebrew para a versão mais recente..."
+    brew upgrade "$formula" || true
+  else
+    info "Instalando ${formula} (versão mais recente) via Homebrew..."
+    brew install "$formula"
+  fi
+}
+
+# ---------------------------------------------------------------------------
 # Instalar dependências básicas (curl, unzip, wget)
 # ---------------------------------------------------------------------------
 install_base_deps() {
@@ -100,10 +140,9 @@ install_base_deps() {
         warn "Homebrew não encontrado. Instalando..."
         /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
       fi
-      if ! is_installed jq; then
-        info "Instalando jq..."
-        brew install jq
-      fi
+      info "Atualizando catálogo do Homebrew..."
+      brew update --quiet || true
+      _brew_install_or_upgrade jq
       ;;
     linux|wsl)
       detect_pkg_manager
@@ -133,16 +172,23 @@ install_base_deps() {
 }
 
 # ---------------------------------------------------------------------------
-# Instalar OpenTofu
+# Instalar / Atualizar OpenTofu (sempre versão mais recente por padrão)
 # ---------------------------------------------------------------------------
 install_opentofu() {
-  header "OpenTofu ${OPENTOFU_VERSION}"
+  local target_version="$OPENTOFU_VERSION"
+  if [[ "$target_version" == "latest" || -z "$target_version" ]]; then
+    info "Consultando versão mais recente do OpenTofu..."
+    target_version="$(get_latest_github_release "opentofu/opentofu" || echo "latest")"
+  fi
+  OPENTOFU_VERSION="$target_version"
 
-  if is_installed tofu; then
+  header "OpenTofu (${OPENTOFU_VERSION})"
+
+  if is_installed tofu && [[ "$OPENTOFU_VERSION" != "latest" ]]; then
     local current
     current="$(tofu version 2>/dev/null | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')"
     if [[ "$current" == "$OPENTOFU_VERSION" ]]; then
-      success "OpenTofu ${current} já instalado. Pulando."
+      success "OpenTofu ${current} já está na versão mais recente. Pulando."
       return
     fi
     warn "OpenTofu ${current} instalado — atualizando para ${OPENTOFU_VERSION}..."
@@ -151,7 +197,7 @@ install_opentofu() {
   case "$OS" in
     # ── macOS ──────────────────────────────────────────────────────────────
     macos)
-      brew install opentofu
+      _brew_install_or_upgrade opentofu
       ;;
 
     # ── Linux / WSL ────────────────────────────────────────────────────────
@@ -163,7 +209,7 @@ install_opentofu() {
           curl -fsSL https://get.opentofu.org/opentofu.gpg \
             | sudo tee /usr/share/keyrings/opentofu.gpg >/dev/null
           curl -fsSL https://packages.opentofu.org/opentofu/tofu/gpgkey \
-            | gpg --dearmor \
+            | gpg --dearmor --yes \
             | sudo tee /usr/share/keyrings/opentofu-repo.gpg >/dev/null
           echo "deb [signed-by=/usr/share/keyrings/opentofu.gpg,/usr/share/keyrings/opentofu-repo.gpg] \
 https://packages.opentofu.org/opentofu/tofu/any/ any main
@@ -171,13 +217,14 @@ deb-src [signed-by=/usr/share/keyrings/opentofu.gpg,/usr/share/keyrings/opentofu
 https://packages.opentofu.org/opentofu/tofu/any/ any main" \
             | sudo tee /etc/apt/sources.list.d/opentofu.list >/dev/null
           sudo apt-get update -qq
-          sudo apt-get install -y "tofu=${OPENTOFU_VERSION}-1"
+          sudo apt-get install -y tofu
           ;;
         dnf|yum)
           sudo "$PKG_MANAGER" install -y yum-utils
           sudo "$PKG_MANAGER" config-manager \
             --add-repo https://packages.opentofu.org/opentofu/tofu/rpm_any/rpm_any.repo
-          sudo "$PKG_MANAGER" install -y "tofu-${OPENTOFU_VERSION}"
+          sudo "$PKG_MANAGER" install -y tofu
+          sudo "$PKG_MANAGER" upgrade -y tofu || true
           ;;
         *)
           # Fallback: download binário direto
@@ -197,6 +244,7 @@ https://packages.opentofu.org/opentofu/tofu/any/ any main" \
 
 # Instala OpenTofu via download direto de binário (fallback)
 _install_opentofu_binary() {
+  [[ "$OPENTOFU_VERSION" == "latest" ]] && error "Não foi possível resolver a última versão do OpenTofu no GitHub."
   local os_label arch_label ext="zip"
   case "$OS" in
     macos)         os_label="darwin"  ;;
@@ -227,16 +275,23 @@ _install_opentofu_binary() {
 }
 
 # ---------------------------------------------------------------------------
-# Instalar Terragrunt
+# Instalar / Atualizar Terragrunt (sempre versão mais recente por padrão)
 # ---------------------------------------------------------------------------
 install_terragrunt() {
-  header "Terragrunt ${TERRAGRUNT_VERSION}"
+  local target_version="$TERRAGRUNT_VERSION"
+  if [[ "$target_version" == "latest" || -z "$target_version" ]]; then
+    info "Consultando versão mais recente do Terragrunt..."
+    target_version="$(get_latest_github_release "gruntwork-io/terragrunt" || echo "latest")"
+  fi
+  TERRAGRUNT_VERSION="$target_version"
 
-  if is_installed terragrunt; then
+  header "Terragrunt (${TERRAGRUNT_VERSION})"
+
+  if is_installed terragrunt && [[ "$TERRAGRUNT_VERSION" != "latest" ]]; then
     local current
-    current="$(terragrunt --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')"
+    current="$(terragrunt --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
     if [[ "$current" == "$TERRAGRUNT_VERSION" ]]; then
-      success "Terragrunt ${current} já instalado. Pulando."
+      success "Terragrunt ${current} já está na versão mais recente. Pulando."
       return
     fi
     warn "Terragrunt ${current} instalado — atualizando para ${TERRAGRUNT_VERSION}..."
@@ -244,9 +299,10 @@ install_terragrunt() {
 
   case "$OS" in
     macos)
-      brew install terragrunt
+      _brew_install_or_upgrade terragrunt
       ;;
     linux|wsl|windows_bash)
+      [[ "$TERRAGRUNT_VERSION" == "latest" ]] && error "Não foi possível resolver a última versão do Terragrunt no GitHub."
       _install_terragrunt_binary
       ;;
   esac
@@ -279,28 +335,23 @@ _install_terragrunt_binary() {
 }
 
 # ---------------------------------------------------------------------------
-# Instalar direnv
+# Instalar / Atualizar direnv (sempre versão mais recente)
 # ---------------------------------------------------------------------------
 install_direnv() {
-  header "direnv"
-
-  if is_installed direnv; then
-    success "direnv $(direnv version) já instalado. Pulando."
-    return
-  fi
+  header "direnv (latest)"
 
   case "$OS" in
     macos)
-      brew install direnv
+      _brew_install_or_upgrade direnv
       ;;
     linux|wsl)
       detect_pkg_manager
       case "$PKG_MANAGER" in
-        apt)    sudo apt-get install -y direnv ;;
-        dnf|yum) sudo "$PKG_MANAGER" install -y direnv ;;
-        pacman) sudo pacman -S --noconfirm direnv ;;
-        zypper) sudo zypper install -y direnv ;;
-        *)      _install_direnv_binary ;;
+        apt)     sudo apt-get update -qq && sudo apt-get install -y direnv ;;
+        dnf|yum) sudo "$PKG_MANAGER" install -y direnv && sudo "$PKG_MANAGER" upgrade -y direnv || true ;;
+        pacman)  sudo pacman -Sy --noconfirm direnv ;;
+        zypper)  sudo zypper install -y direnv ;;
+        *)       _install_direnv_binary ;;
       esac
       ;;
     windows_bash)
@@ -425,27 +476,20 @@ _ensure_in_path() {
 }
 
 # ---------------------------------------------------------------------------
-# Instalar AWS CLI v2
+# Instalar / Atualizar AWS CLI v2 (sempre versão mais recente)
 # ---------------------------------------------------------------------------
 install_awscli() {
-  header "AWS CLI v2"
-
-  if is_installed aws; then
-    local current
-    current="$(aws --version 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
-    success "AWS CLI ${current} já instalado. Pulando."
-    return
-  fi
+  header "AWS CLI v2 (latest)"
 
   case "$OS" in
     # ── macOS ──────────────────────────────────────────────────────────────
     macos)
-      brew install awscli
+      _brew_install_or_upgrade awscli
       ;;
 
     # ── Linux / WSL ────────────────────────────────────────────────────────
     linux|wsl)
-      local tmp_dir arch_label
+      local tmp_dir arch_label update_flag=""
       tmp_dir="$(mktemp -d)"
       case "$ARCH" in
         amd64) arch_label="x86_64" ;;
@@ -453,15 +497,17 @@ install_awscli() {
         *)     error "Arquitetura $ARCH não suportada para AWS CLI." ;;
       esac
 
-      info "Baixando AWS CLI v2 para Linux (${arch_label})..."
+      is_installed aws && update_flag="--update"
+
+      info "Baixando AWS CLI v2 mais recente para Linux (${arch_label})..."
       curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-${arch_label}.zip" \
         -o "${tmp_dir}/awscliv2.zip"
       unzip -q "${tmp_dir}/awscliv2.zip" -d "$tmp_dir"
 
       if [[ -w "/usr/local/bin" ]]; then
-        "${tmp_dir}/aws/install"
+        "${tmp_dir}/aws/install" ${update_flag}
       else
-        sudo "${tmp_dir}/aws/install"
+        sudo "${tmp_dir}/aws/install" ${update_flag}
       fi
       rm -rf "$tmp_dir"
       ;;
@@ -470,10 +516,10 @@ install_awscli() {
     windows_bash)
       local tmp_dir
       tmp_dir="$(mktemp -d)"
-      info "Baixando AWS CLI v2 para Windows..."
+      info "Baixando AWS CLI v2 mais recente para Windows..."
       curl -fsSL "https://awscli.amazonaws.com/AWSCLIV2.msi" \
         -o "${tmp_dir}/AWSCLIV2.msi"
-      # Instala silenciosamente via msiexec (requer privilégio de Administrador)
+      # Instala/atualiza silenciosamente via msiexec (requer privilégio de Administrador)
       msiexec.exe /i "$(cygpath -w "${tmp_dir}/AWSCLIV2.msi")" /qn 2>/dev/null \
         || warn "msiexec não disponível. Instale manualmente: https://awscli.amazonaws.com/AWSCLIV2.msi"
       rm -rf "$tmp_dir"

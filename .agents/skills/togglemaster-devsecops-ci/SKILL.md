@@ -63,7 +63,7 @@ on:
 - **SCA (Software Composition Analysis — Dependências):**
   ```yaml
   - name: Trivy SCA (Filesystem Scan)
-    uses: aquasecurity/trivy-action@0.28.0
+    uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
     with:
       scan-type: fs
       scan-ref: app/<service-name>
@@ -98,7 +98,7 @@ on:
 3. **Container Scan com Trivy (Bloqueante em `CRITICAL`):**
    ```yaml
    - name: Trivy Container Image Scan
-     uses: aquasecurity/trivy-action@0.28.0
+     uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
      with:
        image-ref: "${{ env.ECR_REGISTRY }}/togglemaster/<service-name>:${{ env.IMAGE_TAG }}"
        format: table
