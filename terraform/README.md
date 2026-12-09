@@ -60,6 +60,7 @@ terraform/
     ├── vpc/
     ├── security-groups/
     ├── eks/
+    │   └── cluster-addons/   # Submódulo EKS: IRSA, Secrets Manager, Metrics Server, ESO, KEDA, Traefik v3, ArgoCD e DefectDojo
     ├── ecr/
     ├── rds/
     ├── elasticache/
@@ -67,7 +68,6 @@ terraform/
     ├── dynamodb/
     ├── budget/
     ├── github-oidc/          # OIDC GitHub Actions -> ECR (Zero Access Keys)
-    ├── cluster-addons/       # IRSA, Secrets Manager, Metrics Server, ESO, KEDA, Traefik v3, ArgoCD e DefectDojo
     └── github-actions-config/ # Sincroniza Secrets/Variables (AWS_ROLE_TO_ASSUME, DEFECTDOJO_*, EKS_BASE_URL) no GitHub
 ```
 

@@ -3,7 +3,7 @@ include "root" {
 }
 
 terraform {
-  source = "${dirname(find_in_parent_folders("root.hcl"))}/../../../modules/aws/cluster-addons"
+  source = "${dirname(find_in_parent_folders("root.hcl"))}/../../../modules/aws/eks/cluster-addons"
 }
 
 dependency "eks" {

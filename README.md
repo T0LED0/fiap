@@ -115,7 +115,7 @@ flowchart LR
 │   ├── analytics-service/
 │   └── argocd/                  # AppProject, root-app e 6 Applications (auto-sync)
 ├── terraform/                   # Infraestrutura como Código modularizada (OpenTofu + Terragrunt)
-│   ├── modules/aws/             # vpc, security-groups, eks, rds, elasticache, sqs, dynamodb, ecr, budget, github-oidc, cluster-addons, github-actions-config
+│   ├── modules/aws/             # vpc, security-groups, eks (+ cluster-addons), rds, elasticache, sqs, dynamodb, ecr, budget, github-oidc, github-actions-config
 │   ├── site/aws/fiap/fase3/     # Stage oficial Fase 3 (12 módulos em DAG + S3 use_lockfile)
 │   └── tools/                   # bootstrap.sh e infra.sh
 ├── .agents/                     # Diretrizes e skills do squad de agentes
