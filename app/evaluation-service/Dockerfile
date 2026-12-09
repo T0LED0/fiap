@@ -21,7 +21,8 @@ FROM alpine:3.24.4
 WORKDIR /app
 
 # Criação de usuário não-root para segurança
-RUN apk --no-cache add ca-certificates tzdata wget && \
+RUN apk --no-cache upgrade && \
+    apk --no-cache add ca-certificates tzdata wget && \
     addgroup -g 10001 -S nonroot && \
     adduser -u 10001 -S nonroot -G nonroot
 

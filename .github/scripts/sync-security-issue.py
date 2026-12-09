@@ -21,7 +21,8 @@ def parse_trivy(path: Path, label: str) -> list[dict]:
         target = result.get("Target", "")
         for vuln in result.get("Vulnerabilities") or []:
             sev = (vuln.get("Severity") or "UNKNOWN").upper()
-            if sev not in ("CRITICAL", "HIGH"):
+            fixed_version = (vuln.get("FixedVersion") or "").strip()
+            if sev not in ("CRITICAL", "HIGH") or not fixed_version:
                 continue
             findings.append({
                 "tool": label,
@@ -29,7 +30,7 @@ def parse_trivy(path: Path, label: str) -> list[dict]:
                 "id": vuln.get("VulnerabilityID", "N/A"),
                 "location": f"{target} ({vuln.get('PkgName', '')}@{vuln.get('InstalledVersion', '')})",
                 "summary": (vuln.get("Title") or vuln.get("Description") or "")[:140],
-                "fix": vuln.get("FixedVersion") or "unfixed",
+                "fix": fixed_version,
             })
         for secret in result.get("Secrets") or []:
             findings.append({
