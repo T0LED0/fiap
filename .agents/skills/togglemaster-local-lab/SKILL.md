@@ -27,8 +27,8 @@ Esta skill orienta a execução e validação do ambiente local dos **9 contêin
 Todas as aplicações escutam internamente na **porta 80** (`ENV PORT=80`, `EXPOSE 80`) e utilizam **versões pinadas** (nunca `:latest`):
 
 ### Microsserviços Go (`app/auth-service`, `app/evaluation-service`)
-- **Builder:** `golang:1.23.12-alpine` com compilação estática (`CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /app/server .`).
-- **Runtime:** `alpine:3.20.10` executando como usuário não-root (`USER nonroot`), `ENV PORT=80`, `EXPOSE 80`.
+- **Builder:** `golang:1.26.12-alpine` com compilação estática (`CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /app/server .`).
+- **Runtime:** `alpine:3.24.4` executando como usuário não-root (`USER nonroot`), `ENV PORT=80`, `EXPOSE 80`.
 
 ### Microsserviços Python (`app/flag-service`, `app/targeting-service`, `app/analytics-service`)
 - **Builder & Runtime:** `python:3.11.17-slim`, copiando apenas `site-packages` e código-fonte para o estágio final, executando com `USER appuser` e `gunicorn --bind 0.0.0.0:80`.

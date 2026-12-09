@@ -86,7 +86,7 @@ jobs:
       - name: SAST - Bandit Security Scan (block HIGH/CRITICAL)
         run: |
           pip install bandit
-          bandit -r app/${{ inputs.service_name }}/app.py -ll -ii --severity-level high
+          bandit -r app/${{ inputs.service_name }}/app.py -lll -ii
 
   docker-build-and-push:
     name: 4. Docker Build, Container Scan & Push ECR

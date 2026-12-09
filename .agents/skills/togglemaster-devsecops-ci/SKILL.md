@@ -83,7 +83,7 @@ on:
   - **Python (`bandit`):**
     ```bash
     pip install bandit
-    bandit -r app/<service-name> -ll -ii --severity-level high
+    bandit -r app/<service-name>/app.py -lll -ii
     ```
   - *(Opcional complementar)*: SonarCloud gratuito como Quality Gate adicional.
 

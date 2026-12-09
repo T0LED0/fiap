@@ -38,7 +38,7 @@ Ao desenvolver ou analisar códigos, módulos Terraform, workflows de CI/CD, man
      - Autenticar no AWS ECR (preferencialmente via OIDC IAM Role, evitando chaves estáticas) e publicar com **tag contendo o commit hash** (ex: `v1.0.0-<short-sha>`).
 - **Docker e Imagens de Contêiner:**
   - Todo Dockerfile deve utilizar **multi-stage build** e **usuário não-root** (`USER nonroot` ou `USER appuser`).
-  - **Versionamento Explícito (Anti-latest):** Nunca utilizar a tag `:latest` em imagens base, containers do Compose ou Deployments K8s. Usar versões estáveis fixadas (`postgres:15.19-alpine`, `redis:7.4.11-alpine`, `floci/floci:2.3.0-compat`, `golang:1.23.12-alpine`, `alpine:3.20.10`, `python:3.11.17-slim`).
+  - **Versionamento Explícito (Anti-latest):** Nunca utilizar a tag `:latest` em imagens base, containers do Compose ou Deployments K8s. Usar versões estáveis fixadas (`postgres:15.19-alpine`, `redis:7.4.11-alpine`, `floci/floci:2.3.0-compat`, `golang:1.26.12-alpine`, `alpine:3.24.4`, `python:3.11.17-slim`).
   - **Padronização de Portas:** Aplicações escutam internamente na **porta 80** (`ENV PORT=80`, `EXPOSE 80`); no `app/docker-compose.yml` mapeiam para `8001:80` a `8005:80`.
 
 ---

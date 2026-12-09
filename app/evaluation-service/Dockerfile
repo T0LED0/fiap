@@ -1,5 +1,5 @@
 # Estágio 1: Build da aplicação Go (cross-compile nativo sem emulação QEMU)
-FROM --platform=$BUILDPLATFORM golang:1.23.12-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine AS builder
 ARG TARGETOS
 ARG TARGETARCH
 
@@ -16,7 +16,7 @@ COPY . .
 RUN go mod tidy && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -ldflags="-s -w" -o /app/server .
 
 # Estágio 2: Imagem final enxuta e segura (sem compilador em runtime)
-FROM alpine:3.20.10
+FROM alpine:3.24.4
 
 WORKDIR /app
 
