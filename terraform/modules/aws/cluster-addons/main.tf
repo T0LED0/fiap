@@ -409,3 +409,61 @@ resource "helm_release" "argocd_apps" {
     kubernetes_config_map_v1.togglemaster
   ]
 }
+
+# -----------------------------------------------------------------------------
+# 6. OWASP DefectDojo (Sistema Central de Gestão de Vulnerabilidades)
+# -----------------------------------------------------------------------------
+resource "helm_release" "defectdojo" {
+  count            = var.enable_defectdojo ? 1 : 0
+  name             = "defectdojo"
+  repository       = "https://raw.githubusercontent.com/DefectDojo/django-DefectDojo/helm-charts"
+  chart            = "defectdojo"
+  version          = var.defectdojo_chart_version
+  namespace        = var.defectdojo_namespace
+  create_namespace = true
+  timeout          = 900
+  wait             = true
+
+  values = [
+    yamlencode({
+      createSecret           = true
+      createPostgresqlSecret = true
+      createValkeySecret     = true
+      host                   = var.defectdojo_host
+      postgresql = {
+        enabled = true
+        primary = {
+          persistence = {
+            enabled = var.defectdojo_persistence_enabled
+          }
+        }
+      }
+      valkey = {
+        enabled = true
+        primary = {
+          persistence = {
+            enabled = var.defectdojo_persistence_enabled
+          }
+        }
+      }
+      extraConfigs = {
+        DD_ALLOWED_HOSTS         = "*"
+        DD_SESSION_COOKIE_SECURE = "False"
+        DD_CSRF_COOKIE_SECURE    = "False"
+      }
+      django = {
+        ingress = {
+          enabled     = false
+          activateTLS = false
+        }
+        service = {
+          type = var.defectdojo_service_type
+          annotations = var.defectdojo_service_type == "LoadBalancer" ? {
+            "service.beta.kubernetes.io/aws-load-balancer-type"   = "nlb"
+            "service.beta.kubernetes.io/aws-load-balancer-scheme" = "internet-facing"
+          } : {}
+        }
+      }
+    })
+  ]
+}

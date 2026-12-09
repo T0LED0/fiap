@@ -25,3 +25,8 @@ export CREATE_GITHUB_OIDC_PROVIDER='true'
 export GITOPS_REPO_URL='https://github.com/T0LED0/fiap.git'
 export GITOPS_TARGET_REVISION='master'
 export ARGOCD_SERVICE_TYPE='ClusterIP'
+
+# Fase 3 — OWASP DefectDojo (Gestao de Vulnerabilidades no EKS)
+export ENABLE_DEFECTDOJO='true'
+export DEFECTDOJO_SERVICE_TYPE='LoadBalancer'
+export DEFECTDOJO_PERSISTENCE_ENABLED='false'

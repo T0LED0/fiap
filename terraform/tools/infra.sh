@@ -491,6 +491,16 @@ run_terragrunt() {
       echo "  - ArgoCD UI (port-forward)  : kubectl port-forward svc/argocd-server -n argocd 8080:80"
       echo "  - ArgoCD Admin Password     : kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d && echo"
     fi
+    if kubectl get ns defectdojo >/dev/null 2>&1; then
+      local dd_host=""
+      dd_host="$(kubectl get svc defectdojo-django -n defectdojo -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true)"
+      if [[ -n "$dd_host" ]]; then
+        echo "  - DefectDojo URL (NLB)      : http://${dd_host}"
+      else
+        echo "  - DefectDojo (port-forward) : kubectl port-forward svc/defectdojo-django -n defectdojo 8081:80"
+      fi
+      echo "  - DefectDojo Admin Password : kubectl -n defectdojo get secret defectdojo -o jsonpath='{.data.DD_ADMIN_PASSWORD}' | base64 -d && echo"
+    fi
     echo ""
   fi
 

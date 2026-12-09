@@ -41,11 +41,11 @@ flowchart LR
         PR["Pull Request / Push (master)"]
     end
 
-    subgraph CI ["GitHub Actions (5 Pipelines DevSecOps)"]
+    subgraph CI ["GitHub Actions (Pipelines DevSecOps)"]
         Test["1. Build & Unit Test\n(go test / pytest)"]
         Lint["2. Linter\n(golangci-lint / flake8)"]
-        Sec["3. Security Scan (Bloqueia CRITICAL)\nSCA: Trivy fs | SAST: gosec / bandit"]
-        Img["4. Docker Build & Container Scan\nTrivy image -> OIDC Push ECR (v1.0.0-sha)"]
+        Sec["3. SAST, SCA & OWASP (Bloqueia CRITICAL)\nTrivy fs | gosec/bandit | Semgrep OWASP | Dep-Check"]
+        Img["4. Docker Build, Trivy Image & DAST\nOWASP ZAP Baseline -> OIDC Push ECR (v1.0.0-sha)"]
         Bump["5. Auto-Bump GitOps\ngitops/<service>/deployment.yaml [skip ci]"]
         Test --> Lint --> Sec --> Img --> Bump
     end
@@ -60,6 +60,7 @@ flowchart LR
         ECR["Amazon ECR\n(5 Repos IMMUTABLE)"]
         SM["AWS Secrets Manager\n+ KMS + IRSA"]
         Argo["ArgoCD\n(Auto-Sync: prune + selfHeal)"]
+        Dojo["OWASP DefectDojo\n(Gestão de Vulnerabilidades)"]
         K8s["Namespace togglemaster\n5 Microsserviços + ESO + Traefik v3\n+ HPA + KEDA"]
         Data["3x RDS PostgreSQL\nElastiCache Redis\nSQS + DynamoDB"]
 
@@ -70,6 +71,8 @@ flowchart LR
     end
 
     PR --> Test
+    Sec -->|API v2 Import| Dojo
+    Img -->|Trivy + ZAP Reports| Dojo
     Img --> ECR
     Bump -->|Commit na master| Argo
     TF -->|Provisiona| AWS
@@ -81,14 +84,19 @@ flowchart LR
 
 ```text
 .
-├── .github/workflows/           # Pipelines CI & DevSecOps (2 reutilizáveis + 5 microsserviços)
-│   ├── _reusable-go-devsecops.yml
-│   ├── _reusable-python-devsecops.yml
-│   ├── ci-auth-service.yml
-│   ├── ci-evaluation-service.yml
-│   ├── ci-flag-service.yml
-│   ├── ci-targeting-service.yml
-│   └── ci-analytics-service.yml
+├── .github/
+│   ├── scripts/
+│   │   ├── upload-defectdojo.sh # Upload automático de relatórios via DefectDojo API v2
+│   │   └── sync-security-issue.py # Abertura/atualização/fechamento automático de GitHub Issues (`security`)
+│   └── workflows/               # Pipelines CI/DevSecOps + DAST Live (OWASP ZAP)
+│       ├── _reusable-go-devsecops.yml
+│       ├── _reusable-python-devsecops.yml
+│       ├── ci-auth-service.yml
+│       ├── ci-evaluation-service.yml
+│       ├── ci-flag-service.yml
+│       ├── ci-targeting-service.yml
+│       ├── ci-analytics-service.yml
+│       └── dast-owasp-zap-live.yml
 ├── app/                         # Código-fonte, testes unitários, Dockerfiles e Docker Compose local
 │   ├── auth-service/            # Go + handlers_test.go + Dockerfile multi-stage non-root
 │   ├── evaluation-service/      # Go + evaluator_test.go + Dockerfile multi-stage non-root
@@ -121,18 +129,25 @@ flowchart LR
 - **100% via código:** VPC Multi-AZ (Subnets Públicas/Privadas, IGW, NAT Gateway e Route Tables), Security Groups, EKS com Managed Node Group Spot, **3x RDS PostgreSQL**, **ElastiCache Redis**, **SQS**, **DynamoDB (`ToggleMasterAnalytics`)**, **5x ECR (`IMMUTABLE` + Lifecycle Policy)** e **AWS Budget ($30 USD)**.
 - **Estado Remoto Obrigatório:** `terraform.tfstate` armazenado em Bucket S3 criptografado (`AES256`), versionado, com acesso público bloqueado e lock nativo (`use_lockfile = true`).
 - **IAM & AWS Academy:** Suporte completo a **IAM Roles dedicadas** (Conta Padrão — IRSA/OIDC, AWS Secrets Manager e GitHub Actions OIDC) com fallback opcional via variável `AWS_LAB_ROLE_ARN` para contas **AWS Academy (`LabRole`)**.
-- **Add-ons Declarativos (`cluster-addons`):** Provisiona via providers Terraform `helm` e `kubernetes` o **Metrics Server**, **External Secrets Operator (ESO)**, **KEDA**, **Traefik v3 (Gateway API + AWS NLB)** e **ArgoCD** (com bootstrap automático App-of-Apps).
+- **Add-ons Declarativos (`cluster-addons`):** Provisiona via providers Terraform `helm` e `kubernetes` o **Metrics Server**, **External Secrets Operator (ESO)**, **KEDA**, **Traefik v3 (Gateway API + AWS NLB)**, **ArgoCD** (com bootstrap automático App-of-Apps) e **OWASP DefectDojo** (`v3.6.0` com AWS NLB para ingestão pelo CI).
 - Consulte mais detalhes em [terraform/README.md](terraform/README.md).
 
-### 2. Pipeline CI & DevSecOps (`.github/workflows/`)
-Cada um dos 5 microsserviços possui um workflow dedicado acionado em **Pull Request** e **Push na `master`**:
+### 2. Pipeline CI & DevSecOps — SAST, SCA, OWASP, DAST & DefectDojo (`.github/workflows/`)
+Cada um dos 5 microsserviços possui um workflow dedicado acionado em **Pull Request** e **Push na `master`**, com envio automático de todos os relatórios para o **OWASP DefectDojo** (`/api/v2/import-scan/`):
 
 1. **Build & Unit Test:** `go test -v -race ./...` + build estático (Go) e `py_compile` + `pytest -v` (Python).
 2. **Linter / Static Analysis:** `golangci-lint` (Go) e `flake8` (Python).
-3. **Security Scan (SCA & SAST — Bloqueante):**
-   - **SCA:** `Trivy fs` escaneando vulnerabilidades em dependências e segredos (`exit-code: "1"` em `CRITICAL`).
-   - **SAST:** `gosec` (Go) e `bandit` (Python) bloqueando achados `HIGH`/`CRITICAL`.
-4. **Docker Build, Container Scan & Push ECR:** Build multi-stage + `Trivy image` bloqueando `CRITICAL` + login no Amazon ECR via **OIDC** (`AWS_ROLE_TO_ASSUME`) + push com tag imutável por commit hash (`v1.0.0-<short-sha>`).
+3. **Security Scan — SAST, SCA & OWASP (Bloqueante):**
+   - **SCA (`Trivy fs`):** envia JSON ao DefectDojo (`Trivy Scan`) e bloqueia em `CRITICAL` (`exit-code: "1"`).
+   - **SAST (`gosec` / `bandit`):** envia JSON ao DefectDojo (`Gosec Scanner` / `Bandit Scan`) e bloqueia em `HIGH`/`CRITICAL`.
+   - **SAST OWASP Top 10 (`Semgrep`):** executa rulesets `p/owasp-top-ten` + `p/golang`/`p/python` enviando ao DefectDojo (`Semgrep JSON Report`).
+   - **SCA OWASP (`OWASP Dependency-Check`):** executado automaticamente quando `NVD_API_KEY` está configurada, enviando ao DefectDojo (`Dependency Check Scan`).
+4. **Docker Build, Container Scan, DAST (OWASP ZAP) & Push ECR:**
+   - **Container Scan (`Trivy image`):** envia JSON ao DefectDojo (`Trivy Scan`) e bloqueia em `CRITICAL`.
+   - **DAST Efêmero (`OWASP ZAP Baseline`):** sobe o contêiner recém-construído do microsserviço no runner, executa `zap-baseline.py` contra `http://127.0.0.1:80` e envia `zap-dast.xml` ao DefectDojo (`ZAP Scan`).
+   - **DAST Live (`dast-owasp-zap-live.yml`):** workflow dedicado (`workflow_dispatch` + `schedule` noturno) executando `zaproxy/action-baseline@v0.15.0` contra o Load Balancer do EKS.
+   - **Gestão Automática de Issues no GitHub:** Quando qualquer scanner detecta vulnerabilidades `CRITICAL`/`HIGH` (ou `MEDIUM`/`HIGH` no DAST), o pipeline cria ou atualiza uma Issue consolidada com labels `security` e `devsecops` (`[Security][SAST/SCA]` / `[Security][Container/DAST]`) e a fecha automaticamente quando a correção passa limpa.
+   - **Push ECR:** login via **OIDC** (`AWS_ROLE_TO_ASSUME`) e push com tag imutável `v1.0.0-<short-sha>`.
 5. **Atualização Automática do GitOps:** Atualiza a imagem em `gitops/<service>/deployment.yaml` e realiza commit na `master` com `[skip ci]` e controle de concorrência (`git pull --rebase`).
 
 ### 3. Entrega Contínua (CD) & GitOps (`gitops/`)
@@ -162,16 +177,25 @@ cp ../site/aws/fiap/.envrc_example ../site/aws/fiap/.envrc
 
 ### 2. Configurar GitHub Actions no Repositório
 1. Em **Settings → Actions → General → Workflow permissions**, habilite **Read and write permissions**.
-2. Em **Settings → Secrets and variables → Actions**, adicione o secret `AWS_ROLE_TO_ASSUME` com o ARN gerado pelo módulo `github-oidc` *(ou `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` e `AWS_SESSION_TOKEN` caso utilize AWS Academy)*.
+2. Em **Settings → Secrets and variables → Actions → Secrets**, adicione:
+   - `AWS_ROLE_TO_ASSUME`: ARN gerado pelo módulo `github-oidc` *(ou credenciais AWS se Academy)*.
+   - `DEFECTDOJO_URL`: URL pública do NLB do DefectDojo (ex: `http://<defectdojo-nlb-dns>`).
+   - `DEFECTDOJO_API_KEY`: Token da API v2 obtido em `<DEFECTDOJO_URL>/api/key-v2` após login com `admin`.
+   - `NVD_API_KEY` *(opcional)*: ativa o scan **OWASP Dependency-Check** em cada pipeline.
+3. Em **Settings → Secrets and variables → Actions → Variables**, adicione *(opcional)*:
+   - `EKS_BASE_URL`: URL do Traefik Load Balancer para o workflow `dast-owasp-zap-live.yml`.
 
-### 3. Acessar a Interface Web do ArgoCD
+### 3. Acessar ArgoCD e OWASP DefectDojo
 ```bash
-# Obter senha inicial do usuário admin
+# ArgoCD — senha inicial (usuário: admin) e túnel local (http://localhost:8080)
 kubectl -n argocd get secret argocd-initial-admin-secret \
   -o jsonpath='{.data.password}' | base64 -d && echo
-
-# Port-forward local -> http://localhost:8080
 kubectl port-forward svc/argocd-server -n argocd 8080:80
+
+# OWASP DefectDojo — URL pública (NLB) e senha inicial (usuário: admin)
+echo "http://$(kubectl get svc defectdojo-django -n defectdojo -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')"
+kubectl -n defectdojo get secret defectdojo \
+  -o jsonpath='{.data.DD_ADMIN_PASSWORD}' | base64 -d && echo
 ```
 
 ### 4. Validar Aplicações (EKS ou Laboratório Local)

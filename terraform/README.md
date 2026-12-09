@@ -18,7 +18,7 @@ Este diretório contém o código de **Infraestrutura como Código (IaC)** compa
 | **`dynamodb`** | NoSQL On-Demand (`PAY_PER_REQUEST`) | `analytics-service` | Tabela `ToggleMasterAnalytics` com partition key `event_id` (String). |
 | **`budget`** | AWS Budget (`$30 USD`) | Conta AWS | Alertas preventivos de custo (50%, 80%, 100% real e 100% previsto). |
 | **`github-oidc`** | IAM OIDC Provider + Role `github-actions-ecr` | GitHub Actions → ECR | Autenticação OIDC Zero-Key com permissão de menor privilégio restrita aos 5 repositórios ECR (ignorado automaticamente se `AWS_LAB_ROLE_ARN` estiver definido). |
-| **`cluster-addons`** | Providers `helm` + `kubernetes` + IRSA + Secrets Manager | Plataforma EKS & GitOps | Provisiona de forma 100% declarativa: **AWS Secrets Manager**, **EKS OIDC/IRSA**, **Metrics Server**, **External Secrets Operator (ESO)**, **KEDA**, **Traefik v3 (Gateway API + NLB)**, **ArgoCD** e bootstrap opcional do App-of-Apps (`argocd-apps`). |
+| **`cluster-addons`** | Providers `helm` + `kubernetes` + IRSA + Secrets Manager | Plataforma EKS, GitOps & SecOps | Provisiona de forma 100% declarativa: **AWS Secrets Manager**, **EKS OIDC/IRSA**, **Metrics Server**, **External Secrets Operator (ESO)**, **KEDA**, **Traefik v3 (Gateway API + NLB)**, **ArgoCD** (+ `argocd-apps`) e **OWASP DefectDojo** (`v3.6.0` com NLB). |
 
 ---
 
@@ -65,7 +65,7 @@ terraform/
     ├── dynamodb/
     ├── budget/
     ├── github-oidc/          # OIDC GitHub Actions -> ECR (Zero Access Keys)
-    └── cluster-addons/       # IRSA, Secrets Manager, Metrics Server, ESO, KEDA, Traefik v3 e ArgoCD
+    └── cluster-addons/       # IRSA, Secrets Manager, Metrics Server, ESO, KEDA, Traefik v3, ArgoCD e DefectDojo
 ```
 
 ---
@@ -83,8 +83,9 @@ cd terraform/tools
 cp ../site/aws/fiap/.envrc_example ../site/aws/fiap/.envrc
 # Preencha:
 # - AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_DEFAULT_REGION (e AWS_LAB_ROLE_ARN se AWS Academy)
-# - GITHUB_REPOSITORY="owner/repo" (para criar a IAM Role OIDC do GitHub Actions)
-# - GITOPS_REPO_URL="https://github.com/owner/repo.git" (para bootstrap automático do ArgoCD App-of-Apps)
+# - GITHUB_REPOSITORY="T0LED0/fiap" (para criar a IAM Role OIDC do GitHub Actions)
+# - GITOPS_REPO_URL="https://github.com/T0LED0/fiap.git" (para bootstrap automático do ArgoCD App-of-Apps)
+# - ENABLE_DEFECTDOJO="true" / DEFECTDOJO_SERVICE_TYPE="LoadBalancer" (OWASP DefectDojo)
 ```
 
 ### 3. Execução via Terragrunt
@@ -102,11 +103,13 @@ cp ../site/aws/fiap/.envrc_example ../site/aws/fiap/.envrc
 ./infra.sh -e fiap -s fase3 -c destroy --auto-approve
 ```
 
-### 4. Acesso à UI do ArgoCD após o `apply`
+### 4. Acesso ao ArgoCD e OWASP DefectDojo após o `apply`
 ```bash
-# Obter senha inicial do usuário admin
+# ArgoCD — senha inicial (admin) e túnel local (http://localhost:8080)
 kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d && echo
-
-# Abrir túnel local seguro para a interface do ArgoCD (http://localhost:8080)
 kubectl port-forward svc/argocd-server -n argocd 8080:80
+
+# OWASP DefectDojo — URL pública (NLB) e senha inicial (admin)
+echo "http://$(kubectl get svc defectdojo-django -n defectdojo -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')"
+kubectl -n defectdojo get secret defectdojo -o jsonpath='{.data.DD_ADMIN_PASSWORD}' | base64 -d && echo
 ```

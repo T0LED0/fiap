@@ -1,0 +1,67 @@
+name: DAST - OWASP ZAP Live Cluster Scan
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: URL pública do Traefik Load Balancer no EKS (ex http://<NLB_DNS>)
+        required: false
+        type: string
+  schedule:
+    - cron: "0 3 * * *"
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  owasp-zap-live:
+    name: OWASP ZAP Baseline DAST (EKS Live)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve DAST target URL
+        id: target
+        run: |
+          URL="${{ inputs.target_url || vars.EKS_BASE_URL }}"
+          if [[ -z "$URL" ]]; then
+            echo "[INFO] target_url e vars.EKS_BASE_URL não definidos — pulando DAST contra cluster vivo."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "url=${URL%/}" >> "$GITHUB_OUTPUT"
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run OWASP ZAP Baseline Scan
+        if: steps.target.outputs.enabled == 'true'
+        uses: zaproxy/action-baseline@v0.15.0
+        with:
+          target: ${{ steps.target.outputs.url }}
+          cmd_options: "-I -x zap-live-report.xml"
+          allow_issue_writing: true
+          fail_action: false
+
+      - name: Upload OWASP ZAP Live Report to DefectDojo
+        if: always() && steps.target.outputs.enabled == 'true'
+        env:
+          DEFECTDOJO_URL: ${{ secrets.DEFECTDOJO_URL }}
+          DEFECTDOJO_API_KEY: ${{ secrets.DEFECTDOJO_API_KEY }}
+        run: |
+          ./.github/scripts/upload-defectdojo.sh \
+            --scan-type "ZAP Scan" \
+            --file "zap-live-report.xml" \
+            --product "togglemaster-eks-live" \
+            --engagement "DAST-Live-EKS" \
+            --test-title "OWASP ZAP Live Baseline - EKS"
+
+      - name: Archive OWASP ZAP Live Report
+        if: always() && steps.target.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: owasp-zap-live-report
+          path: |
+            zap-live-report.xml
+            report_html.html
+          if-no-files-found: ignore

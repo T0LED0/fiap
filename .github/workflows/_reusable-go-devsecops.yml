@@ -62,13 +62,40 @@ jobs:
           working-directory: app/${{ inputs.service_name }}
 
   security-scan:
-    name: 3. Security Scan (SCA & SAST)
+    name: 3. Security Scan (SAST, SCA & OWASP)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: SCA - Trivy Filesystem Scan (block CRITICAL)
+      - name: Prepare reports directory
+        run: mkdir -p reports
+
+      - name: SCA - Trivy Filesystem Report (JSON for DefectDojo)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: app/${{ inputs.service_name }}
+          scanners: vuln,secret
+          format: json
+          output: reports/trivy-fs.json
+          exit-code: "0"
+
+      - name: Upload Trivy FS Report to DefectDojo
+        env:
+          DEFECTDOJO_URL: ${{ secrets.DEFECTDOJO_URL }}
+          DEFECTDOJO_API_KEY: ${{ secrets.DEFECTDOJO_API_KEY }}
+        run: |
+          ./.github/scripts/upload-defectdojo.sh \
+            --scan-type "Trivy Scan" \
+            --file "reports/trivy-fs.json" \
+            --product "${{ inputs.service_name }}" \
+            --test-title "Trivy FS SCA - ${{ inputs.service_name }}"
+
+      - name: SCA - Trivy Filesystem Gate (block CRITICAL)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
@@ -85,25 +112,123 @@ jobs:
           go-version: "1.23"
 
       - name: SAST - Gosec Security Scan (block HIGH/CRITICAL)
+        id: gosec
         working-directory: app/${{ inputs.service_name }}
         run: |
           go mod tidy
           go install github.com/securego/gosec/v2/cmd/gosec@v2.22.0
-          gosec -severity high -confidence medium ./...
+          set +e
+          gosec -fmt=json -out="../../reports/gosec.json" -stdout -severity high -confidence medium ./...
+          STATUS=$?
+          echo "exit_code=${STATUS}" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Upload Gosec SAST Report to DefectDojo
+        if: always()
+        env:
+          DEFECTDOJO_URL: ${{ secrets.DEFECTDOJO_URL }}
+          DEFECTDOJO_API_KEY: ${{ secrets.DEFECTDOJO_API_KEY }}
+        run: |
+          ./.github/scripts/upload-defectdojo.sh \
+            --scan-type "Gosec Scanner" \
+            --file "reports/gosec.json" \
+            --product "${{ inputs.service_name }}" \
+            --test-title "Gosec SAST - ${{ inputs.service_name }}"
+
+      - name: Enforce Gosec SAST Gate
+        if: steps.gosec.outputs.exit_code != '0'
+        run: |
+          echo "Gosec detectou vulnerabilidades HIGH/CRITICAL em app/${{ inputs.service_name }}."
+          exit 1
+
+      - name: SAST OWASP Top 10 - Semgrep Scan
+        run: |
+          python3 -m pip install --quiet semgrep
+          semgrep scan \
+            --config p/owasp-top-ten \
+            --config p/golang \
+            --json \
+            --output reports/semgrep.json \
+            "app/${{ inputs.service_name }}" || true
+
+      - name: Upload Semgrep OWASP Report to DefectDojo
+        if: always()
+        env:
+          DEFECTDOJO_URL: ${{ secrets.DEFECTDOJO_URL }}
+          DEFECTDOJO_API_KEY: ${{ secrets.DEFECTDOJO_API_KEY }}
+        run: |
+          ./.github/scripts/upload-defectdojo.sh \
+            --scan-type "Semgrep JSON Report" \
+            --file "reports/semgrep.json" \
+            --product "${{ inputs.service_name }}" \
+            --test-title "Semgrep OWASP Top 10 - ${{ inputs.service_name }}"
+
+      - name: Check OWASP Dependency-Check NVD API Key
+        id: nvd
+        env:
+          HAS_NVD_KEY: ${{ secrets.NVD_API_KEY != '' }}
+        run: echo "enabled=${HAS_NVD_KEY}" >> "$GITHUB_OUTPUT"
+
+      - name: OWASP Dependency-Check (SCA - NVD API)
+        if: steps.nvd.outputs.enabled == 'true'
+        uses: dependency-check/Dependency-Check_Action@main
+        with:
+          project: ${{ inputs.service_name }}
+          path: app/${{ inputs.service_name }}
+          format: JSON
+          out: reports/dependency-check
+          args: >-
+            --nvdApiKey ${{ secrets.NVD_API_KEY }}
+            --failOnCVSS 9
+
+      - name: Upload OWASP Dependency-Check Report to DefectDojo
+        if: always() && steps.nvd.outputs.enabled == 'true'
+        env:
+          DEFECTDOJO_URL: ${{ secrets.DEFECTDOJO_URL }}
+          DEFECTDOJO_API_KEY: ${{ secrets.DEFECTDOJO_API_KEY }}
+        run: |
+          ./.github/scripts/upload-defectdojo.sh \
+            --scan-type "Dependency Check Scan" \
+            --file "reports/dependency-check/dependency-check-report.json" \
+            --product "${{ inputs.service_name }}" \
+            --test-title "OWASP Dependency-Check - ${{ inputs.service_name }}"
+
+      - name: Sync GitHub Security Issue (SAST/SCA)
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEFECTDOJO_URL: ${{ secrets.DEFECTDOJO_URL }}
+        run: |
+          python3 .github/scripts/sync-security-issue.py \
+            --service "${{ inputs.service_name }}" \
+            --stage "SAST/SCA" \
+            --reports-dir "reports"
+
+      - name: Archive SAST/SCA/OWASP security reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-reports-${{ inputs.service_name }}
+          path: reports/
+          if-no-files-found: ignore
 
   docker-build-and-push:
-    name: 4. Docker Build, Container Scan & Push ECR
+    name: 4. Docker Build, Container Scan, DAST (OWASP ZAP) & Push ECR
     needs: [build-and-test, lint, security-scan]
     runs-on: ubuntu-latest
     permissions:
       id-token: write
       contents: read
+      issues: write
     outputs:
       image_tag: ${{ steps.meta.outputs.image_tag }}
       image_uri: ${{ steps.ecr_uri.outputs.image_uri }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Prepare reports directory
+        run: mkdir -p reports && chmod 777 reports
 
       - name: Generate immutable commit-hash tag
         id: meta
@@ -124,7 +249,26 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Container Scan - Trivy Image Scan (block CRITICAL)
+      - name: Container Scan - Trivy Image Report (JSON for DefectDojo)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: togglemaster/${{ inputs.service_name }}:${{ steps.meta.outputs.image_tag }}
+          format: json
+          output: reports/trivy-image.json
+          exit-code: "0"
+
+      - name: Upload Trivy Container Report to DefectDojo
+        env:
+          DEFECTDOJO_URL: ${{ secrets.DEFECTDOJO_URL }}
+          DEFECTDOJO_API_KEY: ${{ secrets.DEFECTDOJO_API_KEY }}
+        run: |
+          ./.github/scripts/upload-defectdojo.sh \
+            --scan-type "Trivy Scan" \
+            --file "reports/trivy-image.json" \
+            --product "${{ inputs.service_name }}" \
+            --test-title "Trivy Container Scan - ${{ inputs.service_name }}"
+
+      - name: Container Scan - Trivy Image Gate (block CRITICAL)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: togglemaster/${{ inputs.service_name }}:${{ steps.meta.outputs.image_tag }}
@@ -132,6 +276,86 @@ jobs:
           severity: CRITICAL
           exit-code: "1"
           ignore-unfixed: true
+
+      - name: DAST - Start ephemeral service and run OWASP ZAP Baseline
+        env:
+          SERVICE: ${{ inputs.service_name }}
+          IMAGE: togglemaster/${{ inputs.service_name }}:${{ steps.meta.outputs.image_tag }}
+        run: |
+          docker network create dast-net
+          if [[ "${SERVICE}" == "auth-service" ]]; then
+            docker run -d --name dast-db --network dast-net \
+              -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=auth_db \
+              postgres:15.19-alpine
+            for i in $(seq 1 20); do
+              docker exec dast-db pg_isready -U postgres -d auth_db >/dev/null 2>&1 && break
+              sleep 1
+            done
+            docker run -d --name dast-target --network dast-net \
+              -e PORT=80 \
+              -e DATABASE_URL="postgres://postgres:postgres@dast-db:5432/auth_db?sslmode=disable" \
+              -e MASTER_KEY="dast-ephemeral-master-key" \
+              "${IMAGE}"
+          else
+            docker run -d --name dast-redis --network dast-net redis:7.4.11-alpine
+            for i in $(seq 1 15); do
+              docker exec dast-redis redis-cli ping >/dev/null 2>&1 && break
+              sleep 1
+            done
+            docker run -d --name dast-target --network dast-net \
+              -e PORT=80 \
+              -e REDIS_URL="redis://dast-redis:6379" \
+              -e FLAG_SERVICE_URL="http://127.0.0.1:80" \
+              -e TARGETING_SERVICE_URL="http://127.0.0.1:80" \
+              "${IMAGE}"
+          fi
+
+          for i in $(seq 1 20); do
+            docker run --rm --network container:dast-target curlimages/curl:8.11.1 -fsS http://127.0.0.1:80/health >/dev/null 2>&1 && break
+            sleep 1
+          done
+
+          docker run --rm --network container:dast-target \
+            -v "${PWD}/reports:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t http://127.0.0.1:80 -x zap-dast.xml -r zap-dast.html -I
+
+      - name: Upload OWASP ZAP DAST Report to DefectDojo
+        if: always()
+        env:
+          DEFECTDOJO_URL: ${{ secrets.DEFECTDOJO_URL }}
+          DEFECTDOJO_API_KEY: ${{ secrets.DEFECTDOJO_API_KEY }}
+        run: |
+          ./.github/scripts/upload-defectdojo.sh \
+            --scan-type "ZAP Scan" \
+            --file "reports/zap-dast.xml" \
+            --product "${{ inputs.service_name }}" \
+            --test-title "OWASP ZAP DAST - ${{ inputs.service_name }}"
+
+      - name: Cleanup ephemeral DAST containers
+        if: always()
+        run: |
+          docker rm -f dast-target dast-db dast-redis 2>/dev/null || true
+          docker network rm dast-net 2>/dev/null || true
+
+      - name: Sync GitHub Security Issue (Container/DAST)
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEFECTDOJO_URL: ${{ secrets.DEFECTDOJO_URL }}
+        run: |
+          python3 .github/scripts/sync-security-issue.py \
+            --service "${{ inputs.service_name }}" \
+            --stage "Container/DAST" \
+            --reports-dir "reports"
+
+      - name: Archive Container & DAST reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: container-dast-reports-${{ inputs.service_name }}
+          path: reports/
+          if-no-files-found: ignore
 
       - name: Configure AWS credentials via OIDC
         if: (github.event_name == 'push' && github.ref == 'refs/heads/master') || github.event_name == 'workflow_dispatch'

@@ -165,3 +165,39 @@ variable "argocd_apps_chart_version" {
   description = "Helm chart version for argocd-apps bootstrap chart"
   default     = "2.0.2"
 }
+
+variable "enable_defectdojo" {
+  type        = bool
+  description = "Install OWASP DefectDojo vulnerability management platform on EKS"
+  default     = true
+}
+
+variable "defectdojo_namespace" {
+  type        = string
+  description = "Kubernetes namespace where DefectDojo is installed"
+  default     = "defectdojo"
+}
+
+variable "defectdojo_chart_version" {
+  type        = string
+  description = "Helm chart version for OWASP DefectDojo"
+  default     = "1.9.75"
+}
+
+variable "defectdojo_service_type" {
+  type        = string
+  description = "Kubernetes Service type for defectdojo-django (LoadBalancer for CI ingestion or ClusterIP for port-forward)"
+  default     = "LoadBalancer"
+}
+
+variable "defectdojo_host" {
+  type        = string
+  description = "Default host setting for DefectDojo chart"
+  default     = "defectdojo.local"
+}
+
+variable "defectdojo_persistence_enabled" {
+  type        = bool
+  description = "Enable PVC persistence for embedded PostgreSQL/Valkey (requires AWS EBS CSI Driver if true)"
+  default     = false
+}

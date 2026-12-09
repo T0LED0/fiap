@@ -75,4 +75,8 @@ inputs = {
   gitops_repo_url        = get_env("GITOPS_REPO_URL", "https://github.com/T0LED0/fiap.git")
   gitops_target_revision = get_env("GITOPS_TARGET_REVISION", "master")
   gitops_apps_path       = get_env("GITOPS_APPS_PATH", "gitops/argocd/apps")
+
+  enable_defectdojo              = get_env("ENABLE_DEFECTDOJO", "true") == "true"
+  defectdojo_service_type        = get_env("DEFECTDOJO_SERVICE_TYPE", "LoadBalancer")
+  defectdojo_persistence_enabled = get_env("DEFECTDOJO_PERSISTENCE_ENABLED", "false") == "true"
 }

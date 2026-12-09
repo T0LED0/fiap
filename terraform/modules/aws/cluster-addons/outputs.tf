@@ -27,3 +27,18 @@ output "argocd_port_forward_command" {
   description = "Command to access the ArgoCD Web UI locally via port-forward"
   value       = "kubectl port-forward svc/argocd-server -n ${var.argocd_namespace} 8080:80"
 }
+
+output "defectdojo_namespace" {
+  description = "Namespace where OWASP DefectDojo is installed"
+  value       = var.enable_defectdojo ? var.defectdojo_namespace : ""
+}
+
+output "defectdojo_admin_password_command" {
+  description = "Command to retrieve the initial DefectDojo admin password"
+  value       = "kubectl -n ${var.defectdojo_namespace} get secret defectdojo -o jsonpath='{.data.DD_ADMIN_PASSWORD}' | base64 -d && echo"
+}
+
+output "defectdojo_url_command" {
+  description = "Command to retrieve the DefectDojo LoadBalancer URL"
+  value       = "echo \"http://$(kubectl get svc defectdojo-django -n ${var.defectdojo_namespace} -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')\""
+}
