@@ -86,8 +86,9 @@ flowchart LR
 .
 ├── .github/
 │   ├── scripts/
-│   │   ├── upload-defectdojo.sh # Upload automático de relatórios via DefectDojo API v2
-│   │   └── sync-security-issue.py # Abertura/atualização/fechamento automático de GitHub Issues (`security`)
+│   │   ├── upload-defectdojo.sh  # Upload automático de relatórios via DefectDojo API v2
+│   │   ├── sync-security-issue.py # Abertura/atualização/fechamento automático de Issues (`security`)
+│   │   └── sync-pipeline-issue.py # Abertura/atualização/fechamento automático de Issues (`ci-failure`)
 │   └── workflows/               # Pipelines CI/DevSecOps + DAST Live (OWASP ZAP)
 │       ├── _reusable-go-devsecops.yml
 │       ├── _reusable-python-devsecops.yml
@@ -149,6 +150,7 @@ Cada um dos 5 microsserviços possui um workflow dedicado acionado em **Pull Req
    - **Gestão Automática de Issues no GitHub:** Quando qualquer scanner detecta vulnerabilidades `CRITICAL`/`HIGH` (ou `MEDIUM`/`HIGH` no DAST), o pipeline cria ou atualiza uma Issue consolidada com labels `security` e `devsecops` (`[Security][SAST/SCA]` / `[Security][Container/DAST]`) e a fecha automaticamente quando a correção passa limpa.
    - **Push ECR:** login via **OIDC** (`AWS_ROLE_TO_ASSUME`) e push com tag imutável `v1.0.0-<short-sha>`.
 5. **Atualização Automática do GitOps:** Atualiza a imagem em `gitops/<service>/deployment.yaml` e realiza commit na `master` com `[skip ci]` e controle de concorrência (`git pull --rebase`).
+6. **Monitoramento de Falhas da Pipeline (Auto-Issue):** O job `6. Pipeline Status & Issue Sync` (`if: always()`) executa `.github/scripts/sync-pipeline-issue.py`: se qualquer estágio falhar (build, testes, lint, segurança, credenciais AWS/OIDC, push ECR ou update GitOps), abre ou atualiza automaticamente a Issue `[CI/CD] Falha na pipeline - <service>` (labels `ci-failure`, `bug`) com a tabela de estágios, steps com erro e mensagens capturadas da API do GitHub Actions; assim que uma execução posterior passar com sucesso, a Issue é comentada e **fechada automaticamente**.
 
 ### 3. Entrega Contínua (CD) & GitOps (`gitops/`)
 - **Zero `kubectl apply` manual:** O ArgoCD monitora `gitops/argocd/apps` e sincroniza automaticamente `togglemaster-base` + os **5 microsserviços** (`prune: true`, `selfHeal: true`).

@@ -395,3 +395,25 @@ jobs:
             git pull --rebase origin master
             git push origin master
           fi
+
+  pipeline-status:
+    name: 6. Pipeline Status & Issue Sync
+    needs: [build-and-test, lint, security-scan, docker-build-and-push, update-gitops]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Sync GitHub Issue with pipeline status
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          python3 .github/scripts/sync-pipeline-issue.py \
+            --service "${{ inputs.service_name }}" \
+            --needs-json "$NEEDS_JSON"
