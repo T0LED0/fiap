@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# 1-prepare.sh — Instalador de ferramentas IaC
+# bootstrap.sh — Instalador de ferramentas IaC e bootstrap do state S3
 # =============================================================================
 # Instala automaticamente:
 #   - OpenTofu  (runtime compatível com Terraform)
@@ -15,7 +15,7 @@ set -euo pipefail
 
 # ---------------------------------------------------------------------------
 # Versões alvo — padrão "latest" (resolve dinamicamente a mais recente)
-# Pode ser sobrescrito via env var (ex: OPENTOFU_VERSION=1.11.0 ./1-prepare.sh)
+# Pode ser sobrescrito via env var (ex: OPENTOFU_VERSION=1.11.0 ./bootstrap.sh)
 # ---------------------------------------------------------------------------
 OPENTOFU_VERSION="${OPENTOFU_VERSION:-latest}"
 TERRAGRUNT_VERSION="${TERRAGRUNT_VERSION:-latest}"
@@ -775,7 +775,7 @@ check_aws_credentials() {
     echo "    2. Clique em 'AWS Details' → 'AWS CLI'"
     echo "    3. Copie os 3 valores (key, secret, session token)"
     echo "    4. Cole em: terraform/site/aws/fiap/.envrc"
-    echo "    5. Execute novamente: ./1-prepare.sh --bucket-only"
+    echo "    5. Execute novamente: ./bootstrap.sh --bucket-only"
     echo -e "${RED}${BOLD}══════════════════════════════════════════════════${RESET}"
     echo ""
     return 1
@@ -844,7 +844,7 @@ main() {
     create_s3_state_bucket
   else
     warn "Pulando criação do bucket S3. Atualize as credenciais e execute:"
-    echo "  ./1-prepare.sh --bucket-only"
+    echo "  ./bootstrap.sh --bucket-only"
   fi
 
   verify_installations
@@ -853,7 +853,7 @@ main() {
   info "Próximos passos:"
   echo "  1. Preencha suas credenciais AWS em: terraform/site/aws/fiap/.envrc"
   echo "  2. Reabra o terminal ou execute: source ~/.bashrc (ou ~/.zshrc)"
-  echo "  3. (Se ainda não criou o bucket): ./1-prepare.sh --bucket-only"
+  echo "  3. (Se ainda não criou o bucket): ./bootstrap.sh --bucket-only"
   local stage
   stage="$(basename "$(find "${SCRIPT_DIR}/../site/aws/fiap" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -n 1)" 2>/dev/null || echo "<stage>")"
   echo "  4. Navegue até: cd terraform/site/aws/fiap/${stage}"

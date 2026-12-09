@@ -34,8 +34,8 @@ O `terraform.tfstate` **não fica local**. Tanto [terraform/site/root.hcl](site/
 terraform/
 ├── README.md                 # Este guia de uso
 ├── tools/                    # Scripts de automação
-│   ├── 1-prepare.sh          # Instala ferramentas (tofu >= 1.10, terragrunt, direnv, aws) e cria bucket S3
-│   └── 2-terragrunt.sh       # Executa plan / apply / destroy via Terragrunt
+│   ├── bootstrap.sh          # Instala ferramentas (tofu >= 1.10, terragrunt, direnv, aws) e cria bucket S3
+│   └── infra.sh              # Executa plan / apply / destroy via Terragrunt
 ├── site/                     # Configurações Terragrunt por ambiente/cloud
 │   ├── root.hcl              # Configuração raiz (provider e backend S3 com use_lockfile)
 │   └── aws/fiap/
@@ -75,7 +75,7 @@ terraform/
 ### 1. Preparação do Ambiente e Bucket S3 de State Remoto
 ```bash
 cd terraform/tools
-./1-prepare.sh
+./bootstrap.sh
 ```
 
 ### 2. Configuração de Credenciais e Variáveis Fase 3 (Fora do Git)
@@ -90,16 +90,16 @@ cp ../site/aws/fiap/.envrc_example ../site/aws/fiap/.envrc
 ### 3. Execução via Terragrunt
 ```bash
 # Menu interativo
-./2-terragrunt.sh
+./infra.sh
 
 # Planejar criação (exibir no vídeo da Fase 3)
-./2-terragrunt.sh -e fiap -s fase3 -c plan
+./infra.sh -e fiap -s fase3 -c plan
 
 # Aplicar provisionamento completo (Infra + GitHub OIDC + Add-ons/ArgoCD)
-./2-terragrunt.sh -e fiap -s fase3 -c apply --auto-approve
+./infra.sh -e fiap -s fase3 -c apply --auto-approve
 
 # Destruir infraestrutura ao término dos testes (FinOps)
-./2-terragrunt.sh -e fiap -s fase3 -c destroy --auto-approve
+./infra.sh -e fiap -s fase3 -c destroy --auto-approve
 ```
 
 ### 4. Acesso à UI do ArgoCD após o `apply`

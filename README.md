@@ -108,7 +108,7 @@ flowchart LR
 ├── terraform/                   # Infraestrutura como Código modularizada (OpenTofu + Terragrunt)
 │   ├── modules/aws/             # vpc, security-groups, eks, rds, elasticache, sqs, dynamodb, ecr, budget, github-oidc, cluster-addons
 │   ├── site/aws/fiap/fase3/     # Stage oficial Fase 3 (11 módulos em DAG + S3 use_lockfile)
-│   └── tools/                   # 1-prepare.sh e 2-terragrunt.sh
+│   └── tools/                   # bootstrap.sh e infra.sh
 ├── .agents/                     # Diretrizes e skills do squad de agentes
 └── AGENTS.md                    # Guia operacional do projeto
 ```
@@ -149,15 +149,15 @@ Cada um dos 5 microsserviços possui um workflow dedicado acionado em **Pull Req
 ```bash
 # 1. Instalar OpenTofu (>= 1.10), Terragrunt, direnv, AWS CLI e criar bucket S3 de state remoto
 cd terraform/tools
-./1-prepare.sh
+./bootstrap.sh
 
 # 2. Configurar credenciais locais (arquivo ignorado pelo .gitignore)
 cp ../site/aws/fiap/.envrc_example ../site/aws/fiap/.envrc
 # Edite terraform/site/aws/fiap/.envrc com suas credenciais AWS
 
 # 3. Planejar e aplicar o stage fase3 (11 módulos em DAG)
-./2-terragrunt.sh -e fiap -s fase3 -c plan
-./2-terragrunt.sh -e fiap -s fase3 -c apply --auto-approve
+./infra.sh -e fiap -s fase3 -c plan
+./infra.sh -e fiap -s fase3 -c apply --auto-approve
 ```
 
 ### 2. Configurar GitHub Actions no Repositório
@@ -187,7 +187,7 @@ docker compose -f app/docker-compose.yml up --build -d
 ### 5. Destruir Infraestrutura ao Finalizar os Testes (FinOps)
 ```bash
 cd terraform/tools
-./2-terragrunt.sh -e fiap -s fase3 -c destroy --auto-approve
+./infra.sh -e fiap -s fase3 -c destroy --auto-approve
 ```
 
 ---

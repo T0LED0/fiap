@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # =============================================================================
-# 2-terragrunt.sh
+# infra.sh — Orquestrador de infraestrutura via Terragrunt (plan / apply / destroy)
 # =============================================================================
 # Executa 'terragrunt run --all <comando>' no ambiente e módulo desejados.
 # Carrega automaticamente as credenciais AWS do .envrc correspondente.
 #
 # Uso:
-#   ./2-terragrunt.sh [OPÇÕES]
+#   ./infra.sh [OPÇÕES]
 #
 # Exemplos:
-#   ./2-terragrunt.sh                            # menu interativo
-#   ./2-terragrunt.sh -e fiap -s fase3 -c plan   # plan no ambiente fase3
+#   ./infra.sh                            # menu interativo
+#   ./infra.sh -e fiap -s fase3 -c plan   # plan no ambiente fase3
 # =============================================================================
 
 set -euo pipefail

@@ -18,7 +18,7 @@ O vídeo de demonstração (até **20 minutos**) e o relatório de entrega comp�
 - **Apresentação:** Nomes dos participantes e transição da Fase 2 (operação manual) para a Fase 3 (*"Se não está no código, não existe"*).
 - **Código Terraform Modularizado:** Mostrar `terraform/modules/aws/` (VPC, Security Groups, EKS com suporte a LabRole/IAM dedicado, 3x RDS PostgreSQL, ElastiCache Redis, SQS, DynamoDB, 5x ECR e Add-ons/ArgoCD).
 - **Backend Remoto S3:** Mostrar `terraform/site/aws/fiap/root.hcl` com `backend "s3"` + `use_lockfile = true` e exibir o arquivo `terraform.tfstate` armazenado no bucket S3 (comprovando que não está local).
-- **Execução / Resultado AWS:** Mostrar `terraform plan` / `terraform apply` (ou via `2-terragrunt.sh`) e exibir os recursos criados no Console AWS (VPC, RDS, EKS, ECR, Secrets Manager).
+- **Execução / Resultado AWS:** Mostrar `terraform plan` / `terraform apply` (ou via `infra.sh`) e exibir os recursos criados no Console AWS (VPC, RDS, EKS, ECR, Secrets Manager).
 
 ### Bloco 2: Pipeline de Integração Contínua (CI) & DevSecOps — Falha e Correção (5:30 – 11:30)
 - **Visão Geral dos 5 Workflows:** Exibir `.github/workflows/` com pipelines independentes para os 5 microsserviços rodando em Pull Request e Push na `main`.

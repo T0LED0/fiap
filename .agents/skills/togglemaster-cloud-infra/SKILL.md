@@ -47,7 +47,7 @@ remote_state {
 }
 ```
 
-- **Bucket S3:** Criado pelo `terraform/tools/1-prepare.sh` com versionamento, criptografia AES-256 e bloqueio de acesso público (`togglemaster-tfstate-<account_id>-<region>`).
+- **Bucket S3:** Criado pelo `terraform/tools/bootstrap.sh` com versionamento, criptografia AES-256 e bloqueio de acesso público (`togglemaster-tfstate-<account_id>-<region>`).
 - **State Lock:** Flag `use_lockfile = true` habilita lock nativo via arquivo `.tflock` no próprio S3 (sem custo adicional de DynamoDB para lock).
 
 ---
@@ -75,16 +75,16 @@ remote_state {
 ```bash
 # 1. Instalar ferramentas e garantir bucket S3 de state remoto
 cd terraform/tools
-./1-prepare.sh
+./bootstrap.sh
 
 # 2. Validar planejamento (capturar para o vídeo de demonstração!)
-./2-terragrunt.sh -e fiap -s fase3 -c plan
+./infra.sh -e fiap -s fase3 -c plan
 
 # 3. Provisionar toda a infraestrutura e add-ons (incluindo ArgoCD)
-./2-terragrunt.sh -e fiap -s fase3 -c apply --auto-approve
+./infra.sh -e fiap -s fase3 -c apply --auto-approve
 
 # 4. Destruir infraestrutura ao concluir demonstração (FinOps)
-./2-terragrunt.sh -e fiap -s fase3 -c destroy --auto-approve
+./infra.sh -e fiap -s fase3 -c destroy --auto-approve
 ```
 
 ---
