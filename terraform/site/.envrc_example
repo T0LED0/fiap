@@ -1,5 +1,7 @@
 # Terragrunt cache compartilhado
- export TG_DOWNLOAD_DIR="${HOME}/.cache/terragrunt"
+export TG_DOWNLOAD_DIR="${HOME}/.cache/terragrunt"
 
-# Github TOKEN
- export GITHUB_TOKEN=""
+# GitHub Personal Access Token (permissoes: repo ou Secrets/Variables Read & Write)
+# Usado pelo modulo fase3/github-actions-config para sincronizar automaticamente
+# AWS_ROLE_TO_ASSUME, DEFECTDOJO_URL, DEFECTDOJO_API_KEY, AWS_REGION e EKS_BASE_URL no GitHub.
+export GITHUB_TOKEN=""

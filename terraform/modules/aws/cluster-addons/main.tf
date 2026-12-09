@@ -467,3 +467,70 @@ resource "helm_release" "defectdojo" {
     })
   ]
 }
+
+data "kubernetes_service_v1" "traefik" {
+  metadata {
+    name      = "traefik"
+    namespace = "traefik"
+  }
+
+  depends_on = [helm_release.traefik]
+}
+
+data "kubernetes_service_v1" "defectdojo" {
+  count = var.enable_defectdojo ? 1 : 0
+
+  metadata {
+    name      = "defectdojo-django"
+    namespace = var.defectdojo_namespace
+  }
+
+  depends_on = [helm_release.defectdojo]
+}
+
+data "kubernetes_secret_v1" "defectdojo" {
+  count = var.enable_defectdojo ? 1 : 0
+
+  metadata {
+    name      = "defectdojo"
+    namespace = var.defectdojo_namespace
+  }
+
+  depends_on = [helm_release.defectdojo]
+}
+
+locals {
+  traefik_lb_hostname = try(
+    data.kubernetes_service_v1.traefik.status[0].load_balancer[0].ingress[0].hostname,
+    ""
+  )
+  traefik_base_url = local.traefik_lb_hostname != "" ? "http://${local.traefik_lb_hostname}" : ""
+
+  defectdojo_lb_hostname = var.enable_defectdojo ? try(
+    data.kubernetes_service_v1.defectdojo[0].status[0].load_balancer[0].ingress[0].hostname,
+    ""
+  ) : ""
+  defectdojo_url = local.defectdojo_lb_hostname != "" ? "http://${local.defectdojo_lb_hostname}" : ""
+
+  defectdojo_admin_password = var.enable_defectdojo ? try(
+    data.kubernetes_secret_v1.defectdojo[0].data["DD_ADMIN_PASSWORD"],
+    ""
+  ) : ""
+}
+
+data "external" "defectdojo_token" {
+  count   = var.enable_defectdojo ? 1 : 0
+  program = ["python3", "${path.module}/scripts/fetch-defectdojo-token.py"]
+
+  query = {
+    url      = local.defectdojo_url
+    username = "admin"
+    password = local.defectdojo_admin_password
+  }
+
+  depends_on = [
+    helm_release.defectdojo,
+    data.kubernetes_service_v1.defectdojo,
+    data.kubernetes_secret_v1.defectdojo
+  ]
+}

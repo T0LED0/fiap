@@ -42,3 +42,19 @@ output "defectdojo_url_command" {
   description = "Command to retrieve the DefectDojo LoadBalancer URL"
   value       = "echo \"http://$(kubectl get svc defectdojo-django -n ${var.defectdojo_namespace} -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')\""
 }
+
+output "traefik_base_url" {
+  description = "Public HTTP base URL of the Traefik AWS NLB for E2E tests and live DAST"
+  value       = local.traefik_base_url
+}
+
+output "defectdojo_url" {
+  description = "Public HTTP URL of the OWASP DefectDojo AWS NLB"
+  value       = local.defectdojo_url
+}
+
+output "defectdojo_api_key" {
+  description = "OWASP DefectDojo API v2 token automatically retrieved for CI ingestion"
+  value       = var.enable_defectdojo ? try(data.external.defectdojo_token[0].result.token, "") : ""
+  sensitive   = true
+}

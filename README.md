@@ -51,7 +51,7 @@ flowchart LR
     end
 
     subgraph IaC ["Terraform / OpenTofu + Terragrunt (fase3)"]
-        TF["11 Módulos AWS\n(VPC, EKS, 3x RDS, Redis, SQS, DynamoDB,\n5x ECR, GitHub OIDC, Cluster Add-ons)"]
+        TF["12 Módulos AWS & GitHub\n(VPC, EKS, 3x RDS, Redis, SQS, DynamoDB, 5x ECR,\nGitHub OIDC, Add-ons/ArgoCD/DefectDojo, GitHub Secrets)"]
         S3["S3 Remote State\n(encrypt + use_lockfile = true)"]
         TF --- S3
     end
@@ -114,8 +114,8 @@ flowchart LR
 │   ├── analytics-service/
 │   └── argocd/                  # AppProject, root-app e 6 Applications (auto-sync)
 ├── terraform/                   # Infraestrutura como Código modularizada (OpenTofu + Terragrunt)
-│   ├── modules/aws/             # vpc, security-groups, eks, rds, elasticache, sqs, dynamodb, ecr, budget, github-oidc, cluster-addons
-│   ├── site/aws/fiap/fase3/     # Stage oficial Fase 3 (11 módulos em DAG + S3 use_lockfile)
+│   ├── modules/aws/             # vpc, security-groups, eks, rds, elasticache, sqs, dynamodb, ecr, budget, github-oidc, cluster-addons, github-actions-config
+│   ├── site/aws/fiap/fase3/     # Stage oficial Fase 3 (12 módulos em DAG + S3 use_lockfile)
 │   └── tools/                   # bootstrap.sh e infra.sh
 ├── .agents/                     # Diretrizes e skills do squad de agentes
 └── AGENTS.md                    # Guia operacional do projeto
@@ -160,30 +160,33 @@ Cada um dos 5 microsserviços possui um workflow dedicado acionado em **Pull Req
 
 ## 🚀 Como Executar
 
-### 1. Provisionar Infraestrutura AWS e ArgoCD (Terraform + Terragrunt)
+### 1. Provisionar Infraestrutura AWS, ArgoCD, DefectDojo e Secrets do GitHub (100% Automatizado)
 ```bash
-# 1. Instalar OpenTofu (>= 1.10), Terragrunt, direnv, AWS CLI e criar bucket S3 de state remoto
+# 1. Instalar ferramentas mais recentes (OpenTofu, Terragrunt, direnv, AWS CLI) e criar bucket S3
 cd terraform/tools
 ./bootstrap.sh
 
-# 2. Configurar credenciais locais (arquivo ignorado pelo .gitignore)
+# 2. Configurar credenciais locais (arquivos ignorados pelo .gitignore)
+cp ../site/.envrc_example ../site/.envrc
+# Preencha GITHUB_TOKEN (PAT com permissão de Secrets/Variables) em terraform/site/.envrc
 cp ../site/aws/fiap/.envrc_example ../site/aws/fiap/.envrc
-# Edite terraform/site/aws/fiap/.envrc com suas credenciais AWS
+# Preencha suas credenciais AWS em terraform/site/aws/fiap/.envrc
 
-# 3. Planejar e aplicar o stage fase3 (11 módulos em DAG)
+# 3. Planejar e aplicar o stage fase3 (12 módulos em DAG — provisiona AWS + ArgoCD + DefectDojo + Secrets no GitHub)
 ./infra.sh -e fiap -s fase3 -c plan
 ./infra.sh -e fiap -s fase3 -c apply --auto-approve
 ```
 
-### 2. Configurar GitHub Actions no Repositório
-1. Em **Settings → Actions → General → Workflow permissions**, habilite **Read and write permissions**.
-2. Em **Settings → Secrets and variables → Actions → Secrets**, adicione:
-   - `AWS_ROLE_TO_ASSUME`: ARN gerado pelo módulo `github-oidc` *(ou credenciais AWS se Academy)*.
-   - `DEFECTDOJO_URL`: URL pública do NLB do DefectDojo (ex: `http://<defectdojo-nlb-dns>`).
-   - `DEFECTDOJO_API_KEY`: Token da API v2 obtido em `<DEFECTDOJO_URL>/api/key-v2` após login com `admin`.
-   - `NVD_API_KEY` *(opcional)*: ativa o scan **OWASP Dependency-Check** em cada pipeline.
-3. Em **Settings → Secrets and variables → Actions → Variables**, adicione *(opcional)*:
-   - `EKS_BASE_URL`: URL do Traefik Load Balancer para o workflow `dast-owasp-zap-live.yml`.
+### 2. Sincronização Automática no GitHub Actions (Zero Etapa Manual)
+Ao final do `./infra.sh -e fiap -s fase3 -c apply`, o módulo **`github-actions-config`** (provider `integrations/github`) cria e atualiza automaticamente no repositório `T0LED0/fiap`:
+- **Secrets criados automaticamente:**
+  - `AWS_ROLE_TO_ASSUME` (ARN da IAM Role OIDC gerada pelo módulo `github-oidc`)
+  - `DEFECTDOJO_URL` (URL pública do AWS NLB do DefectDojo)
+  - `DEFECTDOJO_API_KEY` (token da API v2 obtido automaticamente via `/api/v2/api-token-auth/`)
+- **Variables criadas automaticamente:**
+  - `AWS_REGION` (`us-east-2`)
+  - `EKS_BASE_URL` (URL pública do AWS NLB do Traefik para o `dast-owasp-zap-live.yml`)
+- **Única configuração única do repositório no GitHub:** habilitar **Read and write permissions** em *Settings → Actions → General → Workflow permissions* (e opcionalmente `NVD_API_KEY` para ativar o OWASP Dependency-Check).
 
 ### 3. Acessar ArgoCD e OWASP DefectDojo
 ```bash
