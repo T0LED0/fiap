@@ -461,6 +461,7 @@ configure_dedicated_kubeconfig() {
 
   mkdir -p "$kube_dir"
   chmod 700 "$kube_dir"
+  rm -f "$kubeconfig_file"
 
   if ! aws eks update-kubeconfig \
     --name "$cluster_name" \
