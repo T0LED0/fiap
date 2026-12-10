@@ -1,11 +1,19 @@
 locals {
-  oidc_url = "https://token.actions.githubusercontent.com"
-  enabled  = var.enable_github_oidc && var.lab_role_arn == "" && var.github_repository != ""
+  oidc_url   = "https://token.actions.githubusercontent.com"
+  enabled    = var.enable_github_oidc && var.lab_role_arn == "" && var.github_repository != ""
+  repo_parts = split("/", var.github_repository)
+  repo_owner = length(local.repo_parts) == 2 ? local.repo_parts[0] : ""
+  repo_name  = length(local.repo_parts) == 2 ? local.repo_parts[1] : ""
 
-  allowed_subjects = [
-    "repo:${var.github_repository}:ref:refs/heads/${var.github_branch}",
-    "repo:${var.github_repository}:pull_request"
-  ]
+  # Suporta tanto o formato classico (repo:owner/repo:...) quanto o formato com
+  # IDs imutaveis do GitHub OIDC (repo:owner@<id>/repo@<id>:...). O caractere '@'
+  # nao e permitido em nomes de usuario ou repositorio do GitHub, mantendo o escopo estrito.
+  allowed_subjects = length(local.repo_parts) == 2 ? [
+    "repo:${local.repo_owner}/${local.repo_name}:ref:refs/heads/${var.github_branch}",
+    "repo:${local.repo_owner}@*/${local.repo_name}@*:ref:refs/heads/${var.github_branch}",
+    "repo:${local.repo_owner}/${local.repo_name}:pull_request",
+    "repo:${local.repo_owner}@*/${local.repo_name}@*:pull_request"
+  ] : []
 
   oidc_provider_arn = local.enabled ? (
     var.create_oidc_provider
