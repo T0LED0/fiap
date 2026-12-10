@@ -423,6 +423,7 @@ resource "helm_release" "defectdojo" {
   create_namespace = true
   timeout          = 900
   wait             = true
+  cleanup_on_fail  = true
 
   values = [
     yamlencode({
@@ -440,10 +441,8 @@ resource "helm_release" "defectdojo" {
       }
       valkey = {
         enabled = true
-        primary = {
-          persistence = {
-            enabled = var.defectdojo_persistence_enabled
-          }
+        persistence = {
+          enabled = var.defectdojo_persistence_enabled
         }
       }
       extraConfigs = {
