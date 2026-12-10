@@ -292,7 +292,7 @@ load_aws_credentials() {
 
   # Validacao e fallback automatico de GITHUB_TOKEN via sessao autenticada do GitHub CLI (gh)
   local gh_repo="${GITHUB_REPOSITORY:-T0LED0/fiap}"
-  if [[ -n "${GITHUB_TOKEN:-}" && "$COMMAND" == "apply" ]]; then
+  if [[ -n "${GITHUB_TOKEN:-}" ]]; then
     local token_status
     token_status="$(curl -sS --connect-timeout 5 --max-time 10 -o /dev/null -w "%{http_code}" \
       -H "Authorization: Bearer ${GITHUB_TOKEN}" \
@@ -309,7 +309,7 @@ load_aws_credentials() {
         fi
       fi
     fi
-  elif [[ -z "${GITHUB_TOKEN:-}" ]] && command -v gh &>/dev/null; then
+  elif command -v gh &>/dev/null; then
     local gh_token
     gh_token="$(GITHUB_TOKEN="" GH_TOKEN="" gh auth token 2>/dev/null || true)"
     if [[ -n "$gh_token" ]]; then
@@ -683,6 +683,11 @@ run_terragrunt() {
   info "Comando completo: terragrunt ${tg_args[*]}"
   divider
   echo ""
+
+  # Durante destroy, evita que data.external.defectdojo_token tente reconectar/travar no refresh
+  if [[ "$COMMAND" == "destroy" ]]; then
+    export SKIP_DEFECTDOJO_TOKEN_FETCH="true"
+  fi
 
   # Executa o terragrunt a partir do diretório do stage
   (

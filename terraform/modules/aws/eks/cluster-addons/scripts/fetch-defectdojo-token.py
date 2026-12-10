@@ -2,6 +2,7 @@
 """Terraform external data source: fetch DefectDojo API v2 token via /api/v2/api-token-auth/."""
 
 import json
+import os
 import sys
 import time
 import urllib.error
@@ -10,6 +11,10 @@ import urllib.request
 
 def main() -> int:
     query = json.loads(sys.stdin.read() or "{}")
+    if os.environ.get("SKIP_DEFECTDOJO_TOKEN_FETCH", "").strip().lower() == "true":
+        print(json.dumps({"token": ""}))
+        return 0
+
     base_url = (query.get("url") or "").strip().rstrip("/")
     username = (query.get("username") or "admin").strip()
     password = query.get("password") or ""
