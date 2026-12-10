@@ -30,8 +30,11 @@ inputs = {
   github_token       = get_env("GITHUB_TOKEN", "")
   aws_region         = get_env("AWS_DEFAULT_REGION", "us-east-2")
 
-  aws_role_to_assume = dependency.github_oidc.outputs.github_actions_role_arn
-  defectdojo_url     = dependency.cluster_addons.outputs.defectdojo_url
-  defectdojo_api_key = dependency.cluster_addons.outputs.defectdojo_api_key
-  eks_base_url       = dependency.cluster_addons.outputs.traefik_base_url
+  aws_role_to_assume    = dependency.github_oidc.outputs.github_actions_role_arn
+  aws_access_key_id     = get_env("AWS_LAB_ROLE_ARN", "") != "" ? get_env("AWS_ACCESS_KEY_ID", "") : ""
+  aws_secret_access_key = get_env("AWS_LAB_ROLE_ARN", "") != "" ? get_env("AWS_SECRET_ACCESS_KEY", "") : ""
+  aws_session_token     = get_env("AWS_LAB_ROLE_ARN", "") != "" ? get_env("AWS_SESSION_TOKEN", "") : ""
+  defectdojo_url        = dependency.cluster_addons.outputs.defectdojo_url
+  defectdojo_api_key    = dependency.cluster_addons.outputs.defectdojo_api_key
+  eks_base_url          = dependency.cluster_addons.outputs.traefik_base_url
 }

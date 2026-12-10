@@ -288,6 +288,39 @@ load_aws_credentials() {
     export TG_DOWNLOAD_DIR
     info "TG_DOWNLOAD_DIR: ${TG_DOWNLOAD_DIR}"
   fi
+
+  # Validacao e fallback automatico de GITHUB_TOKEN via sessao autenticada do GitHub CLI (gh)
+  local gh_repo="${GITHUB_REPOSITORY:-T0LED0/fiap}"
+  if [[ -n "${GITHUB_TOKEN:-}" && "$COMMAND" == "apply" ]]; then
+    local token_status
+    token_status="$(curl -sS --connect-timeout 5 --max-time 10 -o /dev/null -w "%{http_code}" \
+      -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+      -H "Accept: application/vnd.github+json" \
+      "https://api.github.com/repos/${gh_repo}/actions/secrets/public-key" 2>/dev/null || echo "000")"
+    if [[ "$token_status" == "401" || "$token_status" == "403" ]]; then
+      warn "GITHUB_TOKEN do .envrc retornou HTTP ${token_status} para Actions Secrets em ${gh_repo} (faltam permissões Secrets/Variables/Actions: Read & Write)."
+      if command -v gh &>/dev/null; then
+        local gh_token
+        gh_token="$(GITHUB_TOKEN="" GH_TOKEN="" gh auth token 2>/dev/null || true)"
+        if [[ -n "$gh_token" ]]; then
+          export GITHUB_TOKEN="$gh_token"
+          success "Usando automaticamente o token da sessão autenticada do GitHub CLI (gh) com escopo repo/workflow."
+        fi
+      fi
+    fi
+  elif [[ -z "${GITHUB_TOKEN:-}" ]] && command -v gh &>/dev/null; then
+    local gh_token
+    gh_token="$(GITHUB_TOKEN="" GH_TOKEN="" gh auth token 2>/dev/null || true)"
+    if [[ -n "$gh_token" ]]; then
+      export GITHUB_TOKEN="$gh_token"
+      success "GITHUB_TOKEN carregado automaticamente da sessão autenticada do GitHub CLI (gh)."
+    fi
+  fi
+
+  if [[ -z "${GITHUB_TOKEN:-}" && "$COMMAND" == "apply" ]]; then
+    warn "GITHUB_TOKEN não está definido (nem há sessão ativa em 'gh auth login')."
+    warn "Sem GITHUB_TOKEN, o módulo 'github-actions-config' não criará os secrets no GitHub e o bootstrap Day-0 do 'argocd-apps' não poderá disparar as pipelines CI."
+  fi
 }
 
 # ---------------------------------------------------------------------------

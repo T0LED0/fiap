@@ -41,6 +41,27 @@ variable "aws_role_to_assume" {
   default     = ""
 }
 
+variable "aws_access_key_id" {
+  type        = string
+  description = "Fallback AWS_ACCESS_KEY_ID synced ONLY when aws_role_to_assume is empty (AWS Academy LabRole mode)"
+  default     = ""
+  sensitive   = true
+}
+
+variable "aws_secret_access_key" {
+  type        = string
+  description = "Fallback AWS_SECRET_ACCESS_KEY synced ONLY when aws_role_to_assume is empty (AWS Academy LabRole mode)"
+  default     = ""
+  sensitive   = true
+}
+
+variable "aws_session_token" {
+  type        = string
+  description = "Fallback AWS_SESSION_TOKEN synced ONLY when aws_role_to_assume is empty (AWS Academy LabRole mode)"
+  default     = ""
+  sensitive   = true
+}
+
 variable "defectdojo_url" {
   type        = string
   description = "Public DefectDojo URL synced to GitHub Actions Secret DEFECTDOJO_URL"

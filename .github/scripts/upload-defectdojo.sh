@@ -42,7 +42,9 @@ TODAY="$(date -u +%Y-%m-%d)"
 
 echo "[DefectDojo] Enviando '${SCAN_TYPE}' (${REPORT_FILE}) -> Produto: ${PRODUCT} | Engagement: ${ENGAGEMENT}"
 
-HTTP_CODE="$(curl -sS -o /tmp/dd_response.json -w "%{http_code}" \
+CURL_EXIT=0
+HTTP_CODE="$(curl -sS --connect-timeout 10 --max-time 30 --retry 2 --retry-delay 5 \
+  -o /tmp/dd_response.json -w "%{http_code}" \
   -X POST "${API_URL}" \
   -H "Authorization: Token ${DEFECTDOJO_API_KEY}" \
   -H "Accept: application/json" \
@@ -60,7 +62,15 @@ HTTP_CODE="$(curl -sS -o /tmp/dd_response.json -w "%{http_code}" \
   -F "commit_hash=${GITHUB_SHA:-local}" \
   -F "branch_tag=${GITHUB_REF_NAME:-master}" \
   -F "build_id=${GITHUB_RUN_ID:-0}" \
-  -F "file=@${REPORT_FILE}")"
+  -F "file=@${REPORT_FILE}")" || CURL_EXIT=$?
+
+if [[ "$CURL_EXIT" -ne 0 || -z "$HTTP_CODE" || "$HTTP_CODE" == "000" ]]; then
+  echo "[WARN] DefectDojo inacessível em ${DEFECTDOJO_URL} (curl exit=${CURL_EXIT}) — ambiente EKS pode ainda não estar provisionado; pulando envio sem bloquear o pipeline."
+  if [[ "${DEFECTDOJO_STRICT:-false}" == "true" ]]; then
+    exit 1
+  fi
+  exit 0
+fi
 
 if [[ "$HTTP_CODE" -ge 200 && "$HTTP_CODE" -lt 300 ]]; then
   echo "[DefectDojo] Upload concluído com sucesso (HTTP ${HTTP_CODE})."

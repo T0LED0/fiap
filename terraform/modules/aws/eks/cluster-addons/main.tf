@@ -299,7 +299,7 @@ resource "helm_release" "traefik" {
 }
 
 # -----------------------------------------------------------------------------
-# 5. ArgoCD (Motor GitOps da Fase 3) + Bootstrap App-of-Apps
+# 5. ArgoCD (Motor GitOps da Fase 3 — apps sincronizados no módulo argocd-apps)
 # -----------------------------------------------------------------------------
 resource "helm_release" "argocd" {
   name             = "argocd"
@@ -334,79 +334,6 @@ resource "helm_release" "argocd" {
         }
       }
     })
-  ]
-}
-
-resource "helm_release" "argocd_apps" {
-  count      = var.gitops_repo_url != "" ? 1 : 0
-  name       = "argocd-apps"
-  repository = "https://argoproj.github.io/argo-helm"
-  chart      = "argocd-apps"
-  version    = var.argocd_apps_chart_version
-  namespace  = var.argocd_namespace
-  timeout    = 300
-  wait       = true
-
-  values = [
-    yamlencode({
-      projects = {
-        togglemaster = {
-          namespace   = var.argocd_namespace
-          description = "ToggleMaster Phase 3 GitOps Project"
-          sourceRepos = [var.gitops_repo_url]
-          destinations = [
-            {
-              namespace = var.app_namespace
-              server    = "https://kubernetes.default.svc"
-            },
-            {
-              namespace = var.argocd_namespace
-              server    = "https://kubernetes.default.svc"
-            }
-          ]
-          clusterResourceWhitelist = [
-            {
-              group = "*"
-              kind  = "*"
-            }
-          ]
-        }
-      }
-      applications = {
-        "togglemaster-root" = {
-          namespace = var.argocd_namespace
-          project   = "togglemaster"
-          source = {
-            repoURL        = var.gitops_repo_url
-            targetRevision = var.gitops_target_revision
-            path           = var.gitops_apps_path
-          }
-          destination = {
-            server    = "https://kubernetes.default.svc"
-            namespace = var.argocd_namespace
-          }
-          syncPolicy = {
-            automated = {
-              prune    = true
-              selfHeal = true
-            }
-            syncOptions = [
-              "CreateNamespace=true"
-            ]
-          }
-        }
-      }
-    })
-  ]
-
-  depends_on = [
-    helm_release.argocd,
-    helm_release.external_secrets,
-    helm_release.keda,
-    helm_release.traefik,
-    kubernetes_namespace_v1.togglemaster,
-    kubernetes_service_account_v1.togglemaster,
-    kubernetes_config_map_v1.togglemaster
   ]
 }
 

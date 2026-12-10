@@ -18,8 +18,9 @@ Este diretório contém o código de **Infraestrutura como Código (IaC)** compa
 | **`dynamodb`** | NoSQL On-Demand (`PAY_PER_REQUEST`) | `analytics-service` | Tabela `ToggleMasterAnalytics` com partition key `event_id` (String). |
 | **`budget`** | AWS Budget (`$30 USD`) | Conta AWS | Alertas preventivos de custo (50%, 80%, 100% real e 100% previsto). |
 | **`github-oidc`** | IAM OIDC Provider + Role `github-actions-ecr` | GitHub Actions → ECR | Autenticação OIDC Zero-Key com permissão de menor privilégio restrita aos 5 repositórios ECR (ignorado automaticamente se `AWS_LAB_ROLE_ARN` estiver definido). |
-| **`cluster-addons`** | Providers `helm` + `kubernetes` + `external` + IRSA + Secrets Manager | Plataforma EKS, GitOps & SecOps | Provisiona de forma 100% declarativa: **AWS Secrets Manager**, **EKS OIDC/IRSA**, **Metrics Server**, **External Secrets Operator (ESO)**, **KEDA**, **Traefik v3 (Gateway API + NLB)**, **ArgoCD** (+ `argocd-apps`) e **OWASP DefectDojo** (`v3.6.0` com NLB + geração automática do token API v2). |
-| **`github-actions-config`** | Provider `integrations/github` | GitHub Actions (`T0LED0/fiap`) | Cria e atualiza automaticamente Secrets (`AWS_ROLE_TO_ASSUME`, `DEFECTDOJO_URL`, `DEFECTDOJO_API_KEY`) e Variables (`AWS_REGION`, `EKS_BASE_URL`) no GitHub ao término do `apply`, eliminando configuração manual. |
+| **`cluster-addons`** | Providers `helm` + `kubernetes` + `external` + IRSA + Secrets Manager | Plataforma EKS, ArgoCD & SecOps | Provisiona de forma 100% declarativa: **AWS Secrets Manager**, **EKS OIDC/IRSA**, **Metrics Server**, **External Secrets Operator (ESO)**, **KEDA**, **Traefik v3 (Gateway API + NLB)**, **ArgoCD** (control plane) e **OWASP DefectDojo** (NLB + geração automática do token API v2). |
+| **`github-actions-config`** | Provider `integrations/github` | GitHub Actions (`T0LED0/fiap`) | Cria e atualiza automaticamente Secrets (`AWS_ROLE_TO_ASSUME` — ou credenciais temporárias no AWS Academy —, `DEFECTDOJO_URL`, `DEFECTDOJO_API_KEY`) e Variables (`AWS_REGION`, `EKS_BASE_URL`) no GitHub antes de qualquer build CI. |
+| **`argocd-apps`** | Provider `helm` + gate Day-0 (`bootstrap-ecr-images.py`) | CI/ECR → ArgoCD App-of-Apps | Depende de `eks`, `ecr`, `cluster-addons` e `github-actions-config`. Na primeira execução (ECR vazio ou tag placeholder), dispara automaticamente as pipelines CI (que já encontram ECR, OIDC e DefectDojo prontos), aguarda o push no ECR + bump no GitOps e só então instala `togglemaster-root` no ArgoCD. |
 
 ---
 
@@ -42,7 +43,7 @@ terraform/
 │   └── aws/fiap/
 │       ├── root.hcl          # Tags globais, descoberta dinâmica da conta e backend S3 com use_lockfile
 │       ├── .envrc_example    # Modelo de variáveis AWS, GitHub OIDC e GitOps (nunca commitar .envrc)
-│       └── fase3/            # Stage oficial da Fase 3 (12 módulos em DAG)
+│       └── fase3/            # Stage oficial da Fase 3 (13 módulos em DAG)
 │           ├── account.hcl
 │           ├── vpc/
 │           ├── security-groups/
@@ -55,12 +56,14 @@ terraform/
 │           ├── budget/
 │           ├── github-oidc/
 │           ├── cluster-addons/
-│           └── github-actions-config/
+│           ├── github-actions-config/
+│           └── argocd-apps/  # Gate Day-0 (CI -> ECR -> GitOps) + App-of-Apps ArgoCD
 └── modules/aws/              # Módulos Terraform reutilizáveis
     ├── vpc/
     ├── security-groups/
     ├── eks/
-    │   └── cluster-addons/   # Submódulo EKS: IRSA, Secrets Manager, Metrics Server, ESO, KEDA, Traefik v3, ArgoCD e DefectDojo
+    │   ├── cluster-addons/   # Submódulo EKS: IRSA, Secrets Manager, Metrics Server, ESO, KEDA, Traefik v3, ArgoCD e DefectDojo
+    │   └── argocd-apps/      # Submódulo pós-CI: garante imagens no ECR + ativa togglemaster-root no ArgoCD
     ├── ecr/
     ├── rds/
     ├── elasticache/

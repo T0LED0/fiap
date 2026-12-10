@@ -112,24 +112,6 @@ variable "argocd_service_type" {
   default     = "ClusterIP"
 }
 
-variable "gitops_repo_url" {
-  type        = string
-  description = "Git repository URL containing the gitops/ manifests for ArgoCD App-of-Apps bootstrap (leave empty to skip root app bootstrap)"
-  default     = ""
-}
-
-variable "gitops_target_revision" {
-  type        = string
-  description = "Git branch or revision tracked by ArgoCD"
-  default     = "master"
-}
-
-variable "gitops_apps_path" {
-  type        = string
-  description = "Path inside the Git repository containing ArgoCD Application manifests"
-  default     = "gitops/argocd/apps"
-}
-
 variable "metrics_server_chart_version" {
   type        = string
   description = "Helm chart version for metrics-server"
@@ -158,12 +140,6 @@ variable "argocd_chart_version" {
   type        = string
   description = "Helm chart version for argo-cd"
   default     = "7.8.2"
-}
-
-variable "argocd_apps_chart_version" {
-  type        = string
-  description = "Helm chart version for argocd-apps bootstrap chart"
-  default     = "2.0.2"
 }
 
 variable "enable_defectdojo" {

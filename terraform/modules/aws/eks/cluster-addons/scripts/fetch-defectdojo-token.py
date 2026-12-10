@@ -13,7 +13,7 @@ def main() -> int:
     base_url = (query.get("url") or "").strip().rstrip("/")
     username = (query.get("username") or "admin").strip()
     password = query.get("password") or ""
-    max_attempts = int(query.get("max_attempts") or "30")
+    max_attempts = int(query.get("max_attempts") or "40")
     sleep_seconds = int(query.get("sleep_seconds") or "10")
 
     if not base_url or base_url in ("http://", "https://") or not password:

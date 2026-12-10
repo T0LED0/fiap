@@ -13,6 +13,11 @@ output "irsa_role_arn" {
   value       = local.irsa_role_arn
 }
 
+output "app_namespace" {
+  description = "Namespace where ToggleMaster workloads run"
+  value       = kubernetes_namespace_v1.togglemaster.metadata[0].name
+}
+
 output "argocd_namespace" {
   description = "Namespace where ArgoCD is installed"
   value       = helm_release.argocd.namespace

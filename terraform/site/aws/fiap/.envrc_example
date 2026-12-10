@@ -26,6 +26,10 @@ export GITOPS_REPO_URL='https://github.com/T0LED0/fiap.git'
 export GITOPS_TARGET_REVISION='master'
 export ARGOCD_SERVICE_TYPE='ClusterIP'
 
+# Fase 3 — Bootstrap Day-0 (dispara CI automaticamente se ECR estiver vazio antes do sync ArgoCD)
+export AUTO_TRIGGER_CI='true'
+export CI_WAIT_TIMEOUT_SECONDS='900'
+
 # Fase 3 — OWASP DefectDojo (Gestao de Vulnerabilidades no EKS)
 export ENABLE_DEFECTDOJO='true'
 export DEFECTDOJO_SERVICE_TYPE='LoadBalancer'
