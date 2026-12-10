@@ -39,6 +39,7 @@ app/*/env/
 *.pem
 *.key
 *.cert
+/secrets
 
 # Terraform / OpenTofu / Terragrunt
 **/.terraform/*
