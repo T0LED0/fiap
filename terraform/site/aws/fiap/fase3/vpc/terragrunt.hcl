@@ -1,5 +1,6 @@
 include "root" {
-  path = find_in_parent_folders("root.hcl")
+  path   = find_in_parent_folders("root.hcl")
+  expose = true
 }
 
 terraform {
@@ -10,5 +11,5 @@ inputs = {
   vpc_cidr             = "10.10.0.0/16"
   public_subnet_cidrs  = ["10.10.253.0/24", "10.10.254.0/24"]
   private_subnet_cidrs = ["10.10.11.0/24", "10.10.12.0/24"]
-  cluster_name         = "togglemaster-cluster"
+  cluster_name         = include.root.locals.cluster_name
 }

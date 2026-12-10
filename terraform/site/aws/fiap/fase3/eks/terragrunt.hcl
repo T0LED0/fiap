@@ -1,5 +1,6 @@
 include "root" {
-  path = find_in_parent_folders("root.hcl")
+  path   = find_in_parent_folders("root.hcl")
+  expose = true
 }
 
 terraform {
@@ -31,7 +32,7 @@ locals {
 
 inputs = {
   public_access_cidrs = [local.api_cidr]
-  cluster_name        = "togglemaster-cluster"
+  cluster_name        = include.root.locals.cluster_name
   cluster_version     = ""
   subnet_ids          = concat(dependency.vpc.outputs.public_subnet_ids, dependency.vpc.outputs.private_subnet_ids)
   node_subnet_ids     = dependency.vpc.outputs.private_subnet_ids

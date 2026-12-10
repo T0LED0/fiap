@@ -1,5 +1,6 @@
 include "root" {
-  path = find_in_parent_folders("root.hcl")
+  path   = find_in_parent_folders("root.hcl")
+  expose = true
 }
 
 terraform {
@@ -10,7 +11,7 @@ dependency "eks" {
   config_path = "../eks"
 
   mock_outputs = {
-    cluster_name                       = "togglemaster-cluster"
+    cluster_name                       = include.root.locals.cluster_name
     cluster_endpoint                   = "https://mock.gr7.us-east-2.eks.amazonaws.com"
     cluster_certificate_authority_data = "bW9jaw=="
     cluster_oidc_issuer_url            = "https://oidc.eks.us-east-2.amazonaws.com/id/00000000000000000000000000000000"

@@ -7,14 +7,19 @@ locals {
   bucket        = "togglemaster-tfstate-${local.account_id}-${local.region}"
   relative_path = path_relative_to_include()
 
-  # Extrai o nome do projeto dinamicamente a partir da pasta raiz (ex: "fiap")
-  project_name = basename(get_parent_terragrunt_dir())
+  # Extrai o cloud e o projeto dinamicamente a partir da estrutura de pastas (ex: aws/fiap/fase3)
+  project_dir  = get_parent_terragrunt_dir()
+  cloud_name   = basename(dirname(local.project_dir))
+  project_name = basename(local.project_dir)
 
   # Carrega outras variáveis centralizadas, se houver
   account_vars = read_terragrunt_config(find_in_parent_folders("account.hcl", "fallback.hcl"))
 
-  # Extrai o environment dinamicamente a partir do nome da pasta de ambiente (ex: "mvp", "dev")
+  # Extrai o environment dinamicamente a partir do nome da pasta de ambiente (ex: "fase3", "hml", "prd")
   environment = split("/", local.relative_path)[0]
+
+  # Nome do cluster EKS composto dinamicamente pelas pastas (<cloud>-<project>-<environment>, ex: aws-fiap-fase3)
+  cluster_name = "${local.cloud_name}-${local.project_name}-${local.environment}"
 }
 
 inputs = {

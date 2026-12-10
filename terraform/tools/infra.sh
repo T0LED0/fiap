@@ -698,7 +698,9 @@ run_terragrunt() {
   if [[ "$COMMAND" == "apply" ]]; then
     echo ""
     header "Resumo da Plataforma EKS, ArgoCD & AWS Secrets Manager"
-    local cluster_name="${EKS_CLUSTER_NAME:-togglemaster-cluster}"
+    local cloud_name
+    cloud_name="$(basename "$ENV_DIR")"
+    local cluster_name="${EKS_CLUSTER_NAME:-${cloud_name}-${ENVIRONMENT}-${STAGE}}"
     local region="${AWS_DEFAULT_REGION:-${DEFAULT_REGION}}"
     local kubeconfig_file="${HOME}/.kube/${cluster_name}"
 
