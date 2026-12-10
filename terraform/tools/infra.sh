@@ -634,6 +634,80 @@ EOF
 }
 
 # ---------------------------------------------------------------------------
+# Limpar Load Balancers e Target Groups órfãos criados pelo Kubernetes na VPC
+# (evita DependencyViolation em subnets/IGW durante o 'destroy')
+# ---------------------------------------------------------------------------
+cleanup_vpc_orphaned_lbs() {
+  local region="${AWS_DEFAULT_REGION:-${DEFAULT_REGION}}"
+  local vpc_name="${ENVIRONMENT}-${STAGE}-vpc"
+
+  local vpc_id
+  vpc_id="$(aws ec2 describe-vpcs \
+    --region "$region" \
+    --filters "Name=tag:Name,Values=${vpc_name}" \
+    --query "Vpcs[0].VpcId" \
+    --output text 2>/dev/null || echo "None")"
+
+  if [[ -z "$vpc_id" || "$vpc_id" == "None" || "$vpc_id" == "null" ]]; then
+    return 0
+  fi
+
+  local deleted_any=false
+
+  local lb_arns
+  lb_arns="$(aws elbv2 describe-load-balancers \
+    --region "$region" \
+    --query "LoadBalancers[?VpcId=='${vpc_id}'].LoadBalancerArn" \
+    --output text 2>/dev/null || true)"
+  for arn in $lb_arns; do
+    [[ -z "$arn" || "$arn" == "None" ]] && continue
+    warn "Removendo Load Balancer órfão na VPC ${vpc_id}: ${arn}"
+    aws elbv2 delete-load-balancer --region "$region" --load-balancer-arn "$arn" 2>/dev/null || true
+    deleted_any=true
+  done
+
+  local clb_names
+  clb_names="$(aws elb describe-load-balancers \
+    --region "$region" \
+    --query "LoadBalancerDescriptions[?VPCId=='${vpc_id}'].LoadBalancerName" \
+    --output text 2>/dev/null || true)"
+  for name in $clb_names; do
+    [[ -z "$name" || "$name" == "None" ]] && continue
+    warn "Removendo Classic Load Balancer órfão na VPC ${vpc_id}: ${name}"
+    aws elb delete-load-balancer --region "$region" --load-balancer-name "$name" 2>/dev/null || true
+    deleted_any=true
+  done
+
+  if [[ "$deleted_any" == true ]]; then
+    info "Aguardando liberação das ENIs de Load Balancer na VPC ${vpc_id}..."
+    for _ in $(seq 1 30); do
+      local elb_enis
+      elb_enis="$(aws ec2 describe-network-interfaces \
+        --region "$region" \
+        --filters "Name=vpc-id,Values=${vpc_id}" "Name=description,Values=ELB *" \
+        --query "NetworkInterfaces[].NetworkInterfaceId" \
+        --output text 2>/dev/null || true)"
+      if [[ -z "$elb_enis" || "$elb_enis" == "None" ]]; then
+        success "Todas as ENIs de Load Balancer foram liberadas na VPC ${vpc_id}."
+        break
+      fi
+      sleep 5
+    done
+  fi
+
+  local tg_arns
+  tg_arns="$(aws elbv2 describe-target-groups \
+    --region "$region" \
+    --query "TargetGroups[?VpcId=='${vpc_id}'].TargetGroupArn" \
+    --output text 2>/dev/null || true)"
+  for tg in $tg_arns; do
+    [[ -z "$tg" || "$tg" == "None" ]] && continue
+    info "Removendo Target Group órfão na VPC ${vpc_id}: ${tg}"
+    aws elbv2 delete-target-group --region "$region" --target-group-arn "$tg" 2>/dev/null || true
+  done
+}
+
+# ---------------------------------------------------------------------------
 # Executar terragrunt run --all <comando>
 # ---------------------------------------------------------------------------
 run_terragrunt() {
@@ -685,15 +759,36 @@ run_terragrunt() {
   echo ""
 
   # Durante destroy, evita que data.external.defectdojo_token tente reconectar/travar no refresh
+  # e limpa Load Balancers órfãos na VPC caso o cluster EKS já não exista
   if [[ "$COMMAND" == "destroy" ]]; then
     export SKIP_DEFECTDOJO_TOKEN_FETCH="true"
+    local cloud_name_check
+    cloud_name_check="$(basename "$ENV_DIR")"
+    local expected_cluster="${EKS_CLUSTER_NAME:-${cloud_name_check}-${ENVIRONMENT}-${STAGE}}"
+    local region_check="${AWS_DEFAULT_REGION:-${DEFAULT_REGION}}"
+    if ! aws eks describe-cluster --name "$expected_cluster" --region "$region_check" >/dev/null 2>&1 \
+      && ! aws eks describe-cluster --name "togglemaster-cluster" --region "$region_check" >/dev/null 2>&1; then
+      cleanup_vpc_orphaned_lbs
+    fi
   fi
 
   # Executa o terragrunt a partir do diretório do stage
+  local tg_exit=0
   (
     cd "$work_dir"
     terragrunt "${tg_args[@]}"
-  )
+  ) || tg_exit=$?
+
+  if [[ "$tg_exit" -ne 0 && "$COMMAND" == "destroy" ]]; then
+    warn "Falha no destroy (possível Load Balancer/ENI órfão na VPC). Tentando limpeza de recursos ELB órfãos e nova tentativa..."
+    cleanup_vpc_orphaned_lbs
+    (
+      cd "$work_dir"
+      terragrunt "${tg_args[@]}"
+    )
+  elif [[ "$tg_exit" -ne 0 ]]; then
+    exit "$tg_exit"
+  fi
 
   if [[ "$COMMAND" == "apply" ]]; then
     echo ""

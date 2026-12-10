@@ -39,3 +39,9 @@ variable "availability_zones" {
   description = "Availability zones to deploy subnets. If empty, the first available AZs in the region will be used."
   default     = []
 }
+
+variable "enable_nat_gateway" {
+  type        = bool
+  description = "Provision a NAT Gateway + EIP for private subnet outbound internet (set false in lab/demo to save ~$36.50/mo)"
+  default     = false
+}

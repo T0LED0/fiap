@@ -12,4 +12,5 @@ inputs = {
   public_subnet_cidrs  = ["10.10.253.0/24", "10.10.254.0/24"]
   private_subnet_cidrs = ["10.10.11.0/24", "10.10.12.0/24"]
   cluster_name         = include.root.locals.cluster_name
+  enable_nat_gateway   = get_env("ENABLE_NAT_GATEWAY", "false") == "true"
 }

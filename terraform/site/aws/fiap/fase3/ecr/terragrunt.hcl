@@ -9,7 +9,7 @@ terraform {
 inputs = {
   repository_prefix    = "togglemaster"
   image_tag_mutability = "IMMUTABLE"
-  max_image_count      = 15
+  max_image_count      = 5
   repository_names = [
     "auth-service",
     "flag-service",

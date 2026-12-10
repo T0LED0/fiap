@@ -430,9 +430,11 @@ resource "helm_release" "defectdojo" {
       localsettingspy = var.defectdojo_service_type == "ClusterIP" ? "FORCE_SCRIPT_NAME = \"/defectdojo\"\nUSE_X_FORWARDED_HOST = True\nLOGIN_EXEMPT_URLS = (*LOGIN_EXEMPT_URLS, r\"^login$\", r\"^logout$\")\n" : ""
       extraConfigs = merge(
         {
-          DD_ALLOWED_HOSTS         = "*"
-          DD_SESSION_COOKIE_SECURE = "False"
-          DD_CSRF_COOKIE_SECURE    = "False"
+          DD_ALLOWED_HOSTS          = "*"
+          DD_SESSION_COOKIE_SECURE  = "False"
+          DD_CSRF_COOKIE_SECURE     = "False"
+          DD_UWSGI_NUM_OF_PROCESSES = "2"
+          DD_UWSGI_NUM_OF_THREADS   = "2"
         },
         var.defectdojo_service_type == "ClusterIP" ? {
           DD_STATIC_URL         = "/defectdojo/static/"

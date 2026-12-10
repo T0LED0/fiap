@@ -8,12 +8,12 @@ Este diretório contém o código de **Infraestrutura como Código (IaC)** compa
 
 | Módulo / Recurso | Tipo / Engine | Serviço Destino | Responsabilidade Técnica |
 | :--- | :--- | :--- | :--- |
-| **`vpc`** | AWS VPC + Subnets Multi-AZ + IGW + NAT Gateway | Cluster EKS & Bancos | 2 Subnets públicas (`kubernetes.io/role/elb=1`), 2 privadas (`internal-elb=1`), Route Tables e NAT Gateway único. |
+| **`vpc`** | AWS VPC + Subnets Multi-AZ + IGW (NAT Gateway opcional) | Cluster EKS & Bancos | 2 Subnets públicas (`kubernetes.io/role/elb=1`), 2 privadas (`internal-elb=1`), Route Tables e `enable_nat_gateway = false` por padrão no lab (economiza ~\$36.50/mês mantendo RDS e Redis 100% privados). |
 | **`security-groups`** | AWS Security Groups | EKS, RDS e Redis | Regras granulares entre EKS Nodes, PostgreSQL (5432) e Redis (6379). |
-| **`eks`** | Kubernetes + Managed Node Group (Spot) | Todos os 5 microsserviços | Suporte a **IAM Roles dedicadas** (Conta Padrão — Opção B) ou **`LabRole`** via `AWS_LAB_ROLE_ARN` (AWS Academy — Opção A). |
-| **`ecr`** | 5 Repositórios ECR (`IMMUTABLE` + Lifecycle) | Imagens Docker (CI) | 5 repositórios (`togglemaster/{auth,flag,targeting,evaluation,analytics}-service`) com `scan_on_push = true` e tags imutáveis (`v1.0.0-<sha>`). |
-| **`rds`** | 3x PostgreSQL 15 (`db.t3.micro`, privado) | `auth`, `flag`, `targeting` | 3 instâncias relacionais isoladas (`auth_db`, `flags_db`, `targeting_db`) em subnets privadas. |
-| **`elasticache`** | Redis 7 (`cache.t3.micro`, privado) | `evaluation-service` | Cache em memória de sub-milissegundo para o hot path de avaliação. |
+| **`eks`** | Kubernetes + Managed Node Group (2× `t3a.medium`/`t3.medium` Spot) | Todos os 5 microsserviços | Cluster dinâmico `aws-fiap-fase3`, 2 nós Spot (~8 GiB RAM, ~\$0.02/h) e suporte a **IAM Roles dedicadas** ou **`LabRole`**. |
+| **`ecr`** | 5 Repositórios ECR (`IMMUTABLE` + Lifecycle `5` imagens) | Imagens Docker (CI) | 5 repositórios (`togglemaster/{auth,flag,targeting,evaluation,analytics}-service`) com `scan_on_push = true` e tags imutáveis (`v1.0.0-<sha>`). |
+| **`rds`** | 3x PostgreSQL 15 (`db.t4g.micro`, Free Tier, privado) | `auth`, `flag`, `targeting` | 3 instâncias relacionais isoladas (`auth_db`, `flags_db`, `targeting_db`) em subnets privadas (Graviton2, menor custo). |
+| **`elasticache`** | Redis 7 (`cache.t4g.micro`, Free Tier, privado) | `evaluation-service` | Cache em memória de sub-milissegundo (Graviton2, elegível ao Free Tier). |
 | **`sqs`** | SQS Standard Queue | `evaluation` → `analytics` | Fila assíncrona desacoplada (`togglemaster-events`). |
 | **`dynamodb`** | NoSQL On-Demand (`PAY_PER_REQUEST`) | `analytics-service` | Tabela `ToggleMasterAnalytics` com partition key `event_id` (String). |
 | **`budget`** | AWS Budget (`$30 USD`) | Conta AWS | Alertas preventivos de custo (50%, 80%, 100% real e 100% previsto). |

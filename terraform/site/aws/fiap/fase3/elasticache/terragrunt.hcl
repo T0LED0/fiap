@@ -25,6 +25,6 @@ dependency "security_groups" {
 inputs = {
   private_subnet_ids = dependency.vpc.outputs.private_subnet_ids
   elasticache_sg_id  = dependency.security_groups.outputs.elasticache_sg_id
-  node_type          = "cache.t3.micro"
+  node_type          = "cache.t4g.micro"
   redis_version      = "7.1"
 }

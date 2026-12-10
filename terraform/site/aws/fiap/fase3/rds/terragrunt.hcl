@@ -26,7 +26,7 @@ inputs = {
   private_subnet_ids   = dependency.vpc.outputs.private_subnet_ids
   rds_sg_id            = dependency.security_groups.outputs.rds_sg_id
   db_user              = "postgres"
-  db_instance_class    = "db.t3.micro"
+  db_instance_class    = "db.t4g.micro"
   db_allocated_storage = 20
   postgres_version     = "15"
 }
