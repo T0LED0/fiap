@@ -18,7 +18,7 @@ Este diretório contém o código de **Infraestrutura como Código (IaC)** compa
 | **`dynamodb`** | NoSQL On-Demand (`PAY_PER_REQUEST`) | `analytics-service` | Tabela `ToggleMasterAnalytics` com partition key `event_id` (String). |
 | **`budget`** | AWS Budget (`$30 USD`) | Conta AWS | Alertas preventivos de custo (50%, 80%, 100% real e 100% previsto). |
 | **`github-oidc`** | IAM OIDC Provider + Role `github-actions-ecr` | GitHub Actions → ECR | Autenticação OIDC Zero-Key com permissão de menor privilégio restrita aos 5 repositórios ECR (ignorado automaticamente se `AWS_LAB_ROLE_ARN` estiver definido). |
-| **`cluster-addons`** | Providers `helm` + `kubernetes` + `external` + IRSA + Secrets Manager | Plataforma EKS, ArgoCD & SecOps | Provisiona de forma 100% declarativa: **AWS Secrets Manager**, **EKS OIDC/IRSA**, **Metrics Server**, **External Secrets Operator (ESO)**, **KEDA**, **Traefik v3 (Gateway API + NLB)**, **ArgoCD** (control plane) e **OWASP DefectDojo** (NLB + geração automática do token API v2). |
+| **`cluster-addons`** | Providers `helm` + `kubernetes` + `external` + IRSA + Secrets Manager | Plataforma EKS, ArgoCD & SecOps | Provisiona de forma 100% declarativa: **AWS Secrets Manager**, **EKS OIDC/IRSA**, **Metrics Server**, **External Secrets Operator (ESO)**, **KEDA**, **Traefik v3 (único NLB do cluster)**, **ArgoCD** (ClusterIP em `/argocd`) e **OWASP DefectDojo** (ClusterIP em `/defectdojo` + geração automática do token API v2). |
 | **`github-actions-config`** | Provider `integrations/github` | GitHub Actions (`T0LED0/fiap`) | Cria e atualiza automaticamente Secrets (`AWS_ROLE_TO_ASSUME` — ou credenciais temporárias no AWS Academy —, `DEFECTDOJO_URL`, `DEFECTDOJO_API_KEY`) e Variables (`AWS_REGION`, `EKS_BASE_URL`) no GitHub antes de qualquer build CI. |
 | **`argocd-apps`** | Provider `helm` + gate Day-0 (`bootstrap-ecr-images.py`) | CI/ECR → ArgoCD App-of-Apps | Depende de `eks`, `ecr`, `cluster-addons` e `github-actions-config`. Na primeira execução (ECR vazio ou tag placeholder), dispara automaticamente as pipelines CI (que já encontram ECR, OIDC e DefectDojo prontos), aguarda o push no ECR + bump no GitOps e só então instala `togglemaster-root` no ArgoCD. |
 
@@ -91,7 +91,7 @@ cp ../site/aws/fiap/.envrc_example ../site/aws/fiap/.envrc
 # - AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_DEFAULT_REGION (e AWS_LAB_ROLE_ARN se AWS Academy)
 # - GITHUB_REPOSITORY="T0LED0/fiap" (para criar a IAM Role OIDC do GitHub Actions)
 # - GITOPS_REPO_URL="https://github.com/T0LED0/fiap.git" (para bootstrap automático do ArgoCD App-of-Apps)
-# - ENABLE_DEFECTDOJO="true" / DEFECTDOJO_SERVICE_TYPE="LoadBalancer" (OWASP DefectDojo)
+# - ENABLE_DEFECTDOJO="true" / DEFECTDOJO_SERVICE_TYPE="ClusterIP" (OWASP DefectDojo via Traefik /defectdojo)
 ```
 
 ### 3. Execução via Terragrunt
@@ -109,13 +109,18 @@ cp ../site/aws/fiap/.envrc_example ../site/aws/fiap/.envrc
 ./infra.sh -e fiap -s fase3 -c destroy --auto-approve
 ```
 
-### 4. Acesso ao ArgoCD e OWASP DefectDojo após o `apply`
+### 4. Acesso Unificado via LoadBalancer do Traefik (ArgoCD, DefectDojo e Apps)
 ```bash
-# ArgoCD — senha inicial (admin) e túnel local (http://localhost:8080)
-kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d && echo
-kubectl port-forward svc/argocd-server -n argocd 8080:80
+TRAEFIK_HOST="$(kubectl get svc traefik -n traefik -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')"
 
-# OWASP DefectDojo — URL pública (NLB) e senha inicial (admin)
-echo "http://$(kubectl get svc defectdojo-django -n defectdojo -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')"
+# ArgoCD UI (/argocd) e senha inicial (admin)
+echo "http://${TRAEFIK_HOST}/argocd"
+kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d && echo
+
+# OWASP DefectDojo (/defectdojo) e senha inicial (admin)
+echo "http://${TRAEFIK_HOST}/defectdojo"
 kubectl -n defectdojo get secret defectdojo -o jsonpath='{.data.DD_ADMIN_PASSWORD}' | base64 -d && echo
+
+# Microsserviços ToggleMaster (via Traefik único)
+echo "http://${TRAEFIK_HOST}/{auth-service,flag-service,targeting-service,evaluation-service,analytics-service}/health"
 ```

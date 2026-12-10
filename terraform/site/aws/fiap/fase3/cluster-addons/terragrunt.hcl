@@ -74,6 +74,6 @@ inputs = {
   argocd_service_type = get_env("ARGOCD_SERVICE_TYPE", "ClusterIP")
 
   enable_defectdojo              = get_env("ENABLE_DEFECTDOJO", "true") == "true"
-  defectdojo_service_type        = get_env("DEFECTDOJO_SERVICE_TYPE", "LoadBalancer")
+  defectdojo_service_type        = get_env("DEFECTDOJO_SERVICE_TYPE", "ClusterIP")
   defectdojo_persistence_enabled = get_env("DEFECTDOJO_PERSISTENCE_ENABLED", "false") == "true"
 }

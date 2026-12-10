@@ -21,6 +21,19 @@ spec:
     - matches:
         - path:
             type: PathPrefix
+            value: /auth-service
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /
+      backendRefs:
+        - name: auth-service
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
             value: /auth
       filters:
         - type: URLRewrite
@@ -41,7 +54,33 @@ spec:
     - matches:
         - path:
             type: PathPrefix
+            value: /flag-service
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /
+      backendRefs:
+        - name: flag-service
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
             value: /rules
+      backendRefs:
+        - name: targeting-service
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /targeting-service
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /
       backendRefs:
         - name: targeting-service
           port: 80
@@ -55,7 +94,29 @@ spec:
     - matches:
         - path:
             type: PathPrefix
+            value: /evaluation-service
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /
+      backendRefs:
+        - name: evaluation-service
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /analytics-service
+        - path:
+            type: PathPrefix
             value: /analytics
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /
       backendRefs:
         - name: analytics-service
           port: 80
@@ -69,6 +130,21 @@ spec:
   replacePathRegex:
     regex: ^/auth/?(.*)
     replacement: /admin/$1
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: app-service-stripprefix
+  namespace: togglemaster
+spec:
+  stripPrefix:
+    prefixes:
+      - /auth-service
+      - /flag-service
+      - /targeting-service
+      - /evaluation-service
+      - /analytics-service
+      - /analytics
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -115,6 +191,55 @@ spec:
             backend:
               service:
                 name: evaluation-service
+                port:
+                  number: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: togglemaster-services-ingress
+  namespace: togglemaster
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    traefik.ingress.kubernetes.io/router.middlewares: togglemaster-app-service-stripprefix@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - http:
+        paths:
+          - path: /auth-service
+            pathType: Prefix
+            backend:
+              service:
+                name: auth-service
+                port:
+                  number: 80
+          - path: /flag-service
+            pathType: Prefix
+            backend:
+              service:
+                name: flag-service
+                port:
+                  number: 80
+          - path: /targeting-service
+            pathType: Prefix
+            backend:
+              service:
+                name: targeting-service
+                port:
+                  number: 80
+          - path: /evaluation-service
+            pathType: Prefix
+            backend:
+              service:
+                name: evaluation-service
+                port:
+                  number: 80
+          - path: /analytics-service
+            pathType: Prefix
+            backend:
+              service:
+                name: analytics-service
                 port:
                   number: 80
           - path: /analytics

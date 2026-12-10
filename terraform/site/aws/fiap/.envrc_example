@@ -30,7 +30,7 @@ export ARGOCD_SERVICE_TYPE='ClusterIP'
 export AUTO_TRIGGER_CI='true'
 export CI_WAIT_TIMEOUT_SECONDS='900'
 
-# Fase 3 — OWASP DefectDojo (Gestao de Vulnerabilidades no EKS)
+# Fase 3 — OWASP DefectDojo (Gestao de Vulnerabilidades no EKS — roteado via Traefik em /defectdojo)
 export ENABLE_DEFECTDOJO='true'
-export DEFECTDOJO_SERVICE_TYPE='LoadBalancer'
+export DEFECTDOJO_SERVICE_TYPE='ClusterIP'
 export DEFECTDOJO_PERSISTENCE_ENABLED='false'

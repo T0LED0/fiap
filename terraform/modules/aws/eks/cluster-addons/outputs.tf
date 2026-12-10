@@ -43,18 +43,23 @@ output "defectdojo_admin_password_command" {
   value       = "kubectl -n ${var.defectdojo_namespace} get secret defectdojo -o jsonpath='{.data.DD_ADMIN_PASSWORD}' | base64 -d && echo"
 }
 
+output "argocd_url" {
+  description = "Public HTTP URL of the ArgoCD Web UI routed via Traefik (/argocd)"
+  value       = local.argocd_url
+}
+
 output "defectdojo_url_command" {
-  description = "Command to retrieve the DefectDojo LoadBalancer URL"
-  value       = "echo \"http://$(kubectl get svc defectdojo-django -n ${var.defectdojo_namespace} -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')\""
+  description = "Command to retrieve the DefectDojo URL via Traefik NLB"
+  value       = "echo \"http://$(kubectl get svc traefik -n traefik -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')/defectdojo\""
 }
 
 output "traefik_base_url" {
-  description = "Public HTTP base URL of the Traefik AWS NLB for E2E tests and live DAST"
+  description = "Public HTTP base URL of the single Traefik AWS NLB for apps, ArgoCD, DefectDojo and live DAST"
   value       = local.traefik_base_url
 }
 
 output "defectdojo_url" {
-  description = "Public HTTP URL of the OWASP DefectDojo AWS NLB"
+  description = "Public HTTP URL of OWASP DefectDojo (routed via Traefik /defectdojo)"
   value       = local.defectdojo_url
 }
 

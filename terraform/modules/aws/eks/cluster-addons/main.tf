@@ -273,7 +273,8 @@ resource "helm_release" "traefik" {
     yamlencode({
       providers = {
         kubernetesCRD = {
-          enabled = true
+          enabled             = true
+          allowCrossNamespace = true
         }
         kubernetesIngress = {
           enabled = true
@@ -294,12 +295,27 @@ resource "helm_release" "traefik" {
           "service.beta.kubernetes.io/aws-load-balancer-scheme" = "internet-facing"
         }
       }
+      extraObjects = [
+        {
+          apiVersion = "traefik.io/v1alpha1"
+          kind       = "Middleware"
+          metadata = {
+            name      = "defectdojo-stripprefix"
+            namespace = "traefik"
+          }
+          spec = {
+            stripPrefix = {
+              prefixes = ["/defectdojo"]
+            }
+          }
+        }
+      ]
     })
   ]
 }
 
 # -----------------------------------------------------------------------------
-# 5. ArgoCD (Motor GitOps da Fase 3 — apps sincronizados no módulo argocd-apps)
+# 5. ArgoCD (Motor GitOps da Fase 3 — exposto via Traefik em /argocd)
 # -----------------------------------------------------------------------------
 resource "helm_release" "argocd" {
   name             = "argocd"
@@ -316,6 +332,8 @@ resource "helm_release" "argocd" {
       configs = {
         params = {
           "server.insecure" = true
+          "server.rootpath" = "/argocd"
+          "server.basehref" = "/argocd"
         }
       }
       dex = {
@@ -337,8 +355,45 @@ resource "helm_release" "argocd" {
   ]
 }
 
+resource "kubernetes_ingress_v1" "argocd" {
+  metadata {
+    name      = "argocd-traefik-ingress"
+    namespace = var.argocd_namespace
+    annotations = {
+      "traefik.ingress.kubernetes.io/router.entrypoints" = "web"
+    }
+  }
+
+  spec {
+    ingress_class_name = "traefik"
+
+    rule {
+      http {
+        path {
+          path      = "/argocd"
+          path_type = "Prefix"
+
+          backend {
+            service {
+              name = "argocd-server"
+              port {
+                number = 80
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  depends_on = [
+    helm_release.traefik,
+    helm_release.argocd
+  ]
+}
+
 # -----------------------------------------------------------------------------
-# 6. OWASP DefectDojo (Sistema Central de Gestão de Vulnerabilidades)
+# 6. OWASP DefectDojo (Gestão de Vulnerabilidades — exposto via Traefik em /defectdojo)
 # -----------------------------------------------------------------------------
 resource "helm_release" "defectdojo" {
   count            = var.enable_defectdojo ? 1 : 0
@@ -372,11 +427,19 @@ resource "helm_release" "defectdojo" {
           enabled = var.defectdojo_persistence_enabled
         }
       }
-      extraConfigs = {
-        DD_ALLOWED_HOSTS         = "*"
-        DD_SESSION_COOKIE_SECURE = "False"
-        DD_CSRF_COOKIE_SECURE    = "False"
-      }
+      localsettingspy = var.defectdojo_service_type == "ClusterIP" ? "FORCE_SCRIPT_NAME = \"/defectdojo\"\nUSE_X_FORWARDED_HOST = True\nLOGIN_EXEMPT_URLS = (*LOGIN_EXEMPT_URLS, r\"^login$\", r\"^logout$\")\n" : ""
+      extraConfigs = merge(
+        {
+          DD_ALLOWED_HOSTS         = "*"
+          DD_SESSION_COOKIE_SECURE = "False"
+          DD_CSRF_COOKIE_SECURE    = "False"
+        },
+        var.defectdojo_service_type == "ClusterIP" ? {
+          DD_STATIC_URL         = "/defectdojo/static/"
+          DD_LOGIN_URL          = "/defectdojo/login"
+          DD_LOGIN_REDIRECT_URL = "/defectdojo/"
+        } : {}
+      )
       django = {
         ingress = {
           enabled     = false
@@ -391,6 +454,46 @@ resource "helm_release" "defectdojo" {
         }
       }
     })
+  ]
+}
+
+resource "kubernetes_ingress_v1" "defectdojo" {
+  count = var.enable_defectdojo ? 1 : 0
+
+  metadata {
+    name      = "defectdojo-traefik-ingress"
+    namespace = var.defectdojo_namespace
+    annotations = {
+      "traefik.ingress.kubernetes.io/router.entrypoints" = "web"
+      "traefik.ingress.kubernetes.io/router.middlewares" = "traefik-defectdojo-stripprefix@kubernetescrd"
+    }
+  }
+
+  spec {
+    ingress_class_name = "traefik"
+
+    rule {
+      http {
+        path {
+          path      = "/defectdojo"
+          path_type = "Prefix"
+
+          backend {
+            service {
+              name = "defectdojo-django"
+              port {
+                number = 80
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  depends_on = [
+    helm_release.traefik,
+    helm_release.defectdojo
   ]
 }
 
@@ -431,12 +534,17 @@ locals {
     ""
   )
   traefik_base_url = local.traefik_lb_hostname != "" ? "http://${local.traefik_lb_hostname}" : ""
+  argocd_url       = local.traefik_base_url != "" ? "${local.traefik_base_url}/argocd" : ""
 
   defectdojo_lb_hostname = var.enable_defectdojo ? try(
     data.kubernetes_service_v1.defectdojo[0].status[0].load_balancer[0].ingress[0].hostname,
     ""
   ) : ""
-  defectdojo_url = local.defectdojo_lb_hostname != "" ? "http://${local.defectdojo_lb_hostname}" : ""
+  defectdojo_url = var.enable_defectdojo ? (
+    var.defectdojo_service_type == "LoadBalancer"
+    ? (local.defectdojo_lb_hostname != "" ? "http://${local.defectdojo_lb_hostname}" : "")
+    : (local.traefik_base_url != "" ? "${local.traefik_base_url}/defectdojo" : "")
+  ) : ""
 
   defectdojo_admin_password = var.enable_defectdojo ? try(
     data.kubernetes_secret_v1.defectdojo[0].data["DD_ADMIN_PASSWORD"],
@@ -455,7 +563,10 @@ data "external" "defectdojo_token" {
   }
 
   depends_on = [
+    helm_release.traefik,
     helm_release.defectdojo,
+    kubernetes_ingress_v1.defectdojo,
+    data.kubernetes_service_v1.traefik,
     data.kubernetes_service_v1.defectdojo,
     data.kubernetes_secret_v1.defectdojo
   ]

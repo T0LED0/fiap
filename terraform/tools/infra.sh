@@ -35,6 +35,7 @@ divider() { echo -e "${CYAN}─────────────────�
 # ---------------------------------------------------------------------------
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TERRAFORM_DIR="${SCRIPT_DIR}/.."
+REPO_ROOT="$(cd "${TERRAFORM_DIR}/.." && pwd)"
 SITE_DIR="${TERRAFORM_DIR}/site"
 ENV_DIR="${SITE_DIR}/aws"
 
@@ -450,6 +451,189 @@ confirm_destructive() {
 }
 
 # ---------------------------------------------------------------------------
+# Configurar kubeconfig dedicado em ~/.kube/<cluster_name> (sem ARN completo para o Lens)
+# ---------------------------------------------------------------------------
+configure_dedicated_kubeconfig() {
+  local cluster_name="$1"
+  local region="$2"
+  local kube_dir="${HOME}/.kube"
+  local kubeconfig_file="${kube_dir}/${cluster_name}"
+
+  mkdir -p "$kube_dir"
+  chmod 700 "$kube_dir"
+
+  if ! aws eks update-kubeconfig \
+    --name "$cluster_name" \
+    --alias "$cluster_name" \
+    --region "$region" \
+    --kubeconfig "$kubeconfig_file" >/dev/null 2>&1; then
+    warn "Não foi possível gerar o kubeconfig dedicado em ${kubeconfig_file}."
+    return 1
+  fi
+
+  # Substitui o ARN completo em clusters[].name, users[].name e contexts[].context
+  # para que IDEs como Lens exibam apenas o nome curto do cluster.
+  local cluster_arn
+  cluster_arn="$(aws eks describe-cluster --name "$cluster_name" --region "$region" --query 'cluster.arn' --output text 2>/dev/null || true)"
+  if [[ -n "$cluster_arn" && "$cluster_arn" != "None" ]]; then
+    python3 - "$kubeconfig_file" "$cluster_arn" "$cluster_name" <<'PYEOF'
+import sys
+
+path, arn, name = sys.argv[1], sys.argv[2], sys.argv[3]
+with open(path, "r", encoding="utf-8") as fh:
+    content = fh.read()
+content = content.replace(arn, name)
+with open(path, "w", encoding="utf-8") as fh:
+    fh.write(content)
+PYEOF
+  fi
+
+  chmod 600 "$kubeconfig_file"
+  success "Kubeconfig dedicado configurado (compatível com Lens): ${kubeconfig_file}"
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# Exportar acessos, rotas e credenciais provisionados para o arquivo ./secrets (gitignored)
+# ---------------------------------------------------------------------------
+write_secrets_file() {
+  local cluster_name="$1"
+  local region="$2"
+  local kubeconfig_file="$3"
+  local secrets_file="${REPO_ROOT}/secrets"
+
+  local account_id lb_host argocd_url argocd_pass dd_url dd_pass dd_token
+  local sm_name sm_json master_key service_api_key db_auth db_flags db_targeting redis_url sqs_url ddb_table
+
+  account_id="$(aws sts get-caller-identity --query Account --output text 2>/dev/null || echo 'N/A')"
+  lb_host="$(kubectl --kubeconfig "$kubeconfig_file" get svc traefik -n traefik -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true)"
+  if [[ -z "$lb_host" ]]; then
+    lb_host="$(kubectl --kubeconfig "$kubeconfig_file" get ingress togglemaster-ingress -n togglemaster -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true)"
+  fi
+
+  argocd_url="${lb_host:+http://${lb_host}/argocd}"
+  argocd_pass="$(kubectl --kubeconfig "$kubeconfig_file" -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+
+  local dd_lb_host=""
+  dd_lb_host="$(kubectl --kubeconfig "$kubeconfig_file" get svc defectdojo-django -n defectdojo -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true)"
+  if [[ -n "$dd_lb_host" ]]; then
+    dd_url="http://${dd_lb_host}"
+  elif [[ -n "$lb_host" ]]; then
+    dd_url="http://${lb_host}/defectdojo"
+  else
+    dd_url=""
+  fi
+  dd_pass="$(kubectl --kubeconfig "$kubeconfig_file" -n defectdojo get secret defectdojo -o jsonpath='{.data.DD_ADMIN_PASSWORD}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+
+  dd_token=""
+  if [[ -n "$dd_url" && -n "$dd_pass" ]]; then
+    dd_token="$(python3 - "$dd_url" "$dd_pass" <<'PYEOF'
+import json, sys, urllib.request
+url = sys.argv[1].rstrip("/") + "/api/v2/api-token-auth/"
+payload = json.dumps({"username": "admin", "password": sys.argv[2]}).encode("utf-8")
+req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
+try:
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        print(json.loads(resp.read().decode("utf-8")).get("token", ""))
+except Exception:
+    pass
+PYEOF
+    )"
+  fi
+
+  sm_name="${ENVIRONMENT}-${STAGE}-togglemaster-secrets"
+  sm_json="$(aws secretsmanager get-secret-value --secret-id "$sm_name" --region "$region" --query SecretString --output text 2>/dev/null || echo '{}')"
+
+  _json_field() {
+    python3 -c 'import json,sys; d=json.loads(sys.argv[1] or "{}"); print(d.get(sys.argv[2], ""))' "$sm_json" "$1" 2>/dev/null || true
+  }
+
+  master_key="$(_json_field MASTER_KEY)"
+  service_api_key="$(_json_field SERVICE_API_KEY)"
+  db_auth="$(_json_field DATABASE_URL_AUTH)"
+  db_flags="$(_json_field DATABASE_URL_FLAGS)"
+  db_targeting="$(_json_field DATABASE_URL_TARGETING)"
+  redis_url="$(_json_field REDIS_URL)"
+
+  sqs_url="$(kubectl --kubeconfig "$kubeconfig_file" -n togglemaster get configmap togglemaster-config -o jsonpath='{.data.AWS_SQS_URL}' 2>/dev/null || true)"
+  ddb_table="$(kubectl --kubeconfig "$kubeconfig_file" -n togglemaster get configmap togglemaster-config -o jsonpath='{.data.AWS_DYNAMODB_TABLE}' 2>/dev/null || true)"
+
+  umask 077
+  cat > "$secrets_file" <<EOF
+# =============================================================================
+# ToggleMaster — Dados de Acesso Provisionados pelo Terraform (${ENVIRONMENT}/${STAGE})
+# Gerado automaticamente por infra.sh em $(date -u '+%Y-%m-%d %H:%M:%S UTC')
+# ATENCAO: arquivo ignorado pelo Git (.gitignore: /secrets) — NAO COMMITAR
+# =============================================================================
+
+[AMBIENTE AWS & EKS]
+AWS_ACCOUNT_ID=${account_id}
+AWS_REGION=${region}
+EKS_CLUSTER_NAME=${cluster_name}
+KUBECONFIG=${kubeconfig_file}
+SECRETS_MANAGER_VAULT=${sm_name}
+
+[LOAD BALANCER UNICO (TRAEFIK NLB)]
+TRAEFIK_BASE_URL=${lb_host:+http://${lb_host}}
+
+[ARGOCD (GITOPS)]
+ARGOCD_URL=${argocd_url}
+ARGOCD_USER=admin
+ARGOCD_PASSWORD=${argocd_pass}
+
+[OWASP DEFECTDOJO (DEVSECOPS)]
+DEFECTDOJO_URL=${dd_url}
+DEFECTDOJO_SWAGGER_URL=${dd_url:+${dd_url}/api/v2/oa3/swagger-ui/}
+DEFECTDOJO_USER=admin
+DEFECTDOJO_PASSWORD=${dd_pass}
+DEFECTDOJO_API_TOKEN=${dd_token}
+
+[APLICACOES TOGGLEMASTER (ROTAS VIA TRAEFIK)]
+# auth-service
+AUTH_SERVICE_BASE_URL=${lb_host:+http://${lb_host}/auth-service}
+AUTH_SERVICE_HEALTH=${lb_host:+http://${lb_host}/auth-service/health}
+AUTH_ADMIN_KEYS_URL=${lb_host:+http://${lb_host}/admin/keys}
+AUTH_VALIDATE_URL=${lb_host:+http://${lb_host}/validate}
+AUTH_LEGACY_REWRITE_URL=${lb_host:+http://${lb_host}/auth/keys}
+
+# flag-service
+FLAG_SERVICE_BASE_URL=${lb_host:+http://${lb_host}/flag-service}
+FLAG_SERVICE_HEALTH=${lb_host:+http://${lb_host}/flag-service/health}
+FLAGS_API_URL=${lb_host:+http://${lb_host}/flags}
+
+# targeting-service
+TARGETING_SERVICE_BASE_URL=${lb_host:+http://${lb_host}/targeting-service}
+TARGETING_SERVICE_HEALTH=${lb_host:+http://${lb_host}/targeting-service/health}
+RULES_API_URL=${lb_host:+http://${lb_host}/rules}
+
+# evaluation-service
+EVALUATION_SERVICE_BASE_URL=${lb_host:+http://${lb_host}/evaluation-service}
+EVALUATION_SERVICE_HEALTH=${lb_host:+http://${lb_host}/evaluation-service/health}
+EVALUATE_API_URL=${lb_host:+http://${lb_host}/evaluate}
+
+# analytics-service
+ANALYTICS_SERVICE_BASE_URL=${lb_host:+http://${lb_host}/analytics-service}
+ANALYTICS_SERVICE_HEALTH=${lb_host:+http://${lb_host}/analytics-service/health}
+ANALYTICS_ALIAS_HEALTH=${lb_host:+http://${lb_host}/analytics/health}
+
+[CREDENCIAIS DAS APLICACOES (AWS SECRETS MANAGER)]
+MASTER_KEY=${master_key}
+SERVICE_API_KEY=${service_api_key}
+
+[DATA STORES AWS]
+DATABASE_URL_AUTH=${db_auth}
+DATABASE_URL_FLAGS=${db_flags}
+DATABASE_URL_TARGETING=${db_targeting}
+REDIS_URL=${redis_url}
+AWS_SQS_URL=${sqs_url}
+AWS_DYNAMODB_TABLE=${ddb_table}
+EOF
+
+  chmod 600 "$secrets_file"
+  success "Dados de acesso, rotas e senhas salvos em: ${secrets_file} (permissão 600, ignorado pelo Git)"
+}
+
+# ---------------------------------------------------------------------------
 # Executar terragrunt run --all <comando>
 # ---------------------------------------------------------------------------
 run_terragrunt() {
@@ -509,30 +693,45 @@ run_terragrunt() {
   if [[ "$COMMAND" == "apply" ]]; then
     echo ""
     header "Resumo da Plataforma EKS, ArgoCD & AWS Secrets Manager"
-    aws eks update-kubeconfig --name togglemaster-cluster --region "${AWS_DEFAULT_REGION:-${DEFAULT_REGION}}" >/dev/null 2>&1 || true
+    local cluster_name="${EKS_CLUSTER_NAME:-togglemaster-cluster}"
+    local region="${AWS_DEFAULT_REGION:-${DEFAULT_REGION}}"
+    local kubeconfig_file="${HOME}/.kube/${cluster_name}"
+
+    configure_dedicated_kubeconfig "$cluster_name" "$region" || true
+    write_secrets_file "$cluster_name" "$region" "$kubeconfig_file" || true
+
     local lb_host=""
-    lb_host="$(kubectl get ingress togglemaster-ingress -n togglemaster -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true)"
+    lb_host="$(kubectl --kubeconfig "$kubeconfig_file" get svc traefik -n traefik -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true)"
     if [[ -z "$lb_host" ]]; then
-      lb_host="$(kubectl get svc traefik -n traefik -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true)"
+      lb_host="$(kubectl --kubeconfig "$kubeconfig_file" get ingress togglemaster-ingress -n togglemaster -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true)"
     fi
+    echo "  - Kubeconfig dedicado (Lens): ${kubeconfig_file}"
+    echo "  - Arquivo local de acessos  : ${REPO_ROOT}/secrets (gitignored, chmod 600)"
     echo "  - Cofre AWS Secrets Manager : ${ENVIRONMENT}-${STAGE}-togglemaster-secrets (Sincronizado via ESO + IRSA)"
-    echo "  - Região AWS                : ${AWS_DEFAULT_REGION:-us-east-2}"
+    echo "  - Região AWS                : ${region}"
     if [[ -n "$lb_host" ]]; then
       echo "  - Traefik Gateway / NLB URL : http://${lb_host}"
+      echo "  - Apps ToggleMaster (paths) : /auth-service, /flag-service, /targeting-service, /evaluation-service, /analytics-service"
     fi
-    if kubectl get ns argocd >/dev/null 2>&1; then
-      echo "  - ArgoCD UI (port-forward)  : kubectl port-forward svc/argocd-server -n argocd 8080:80"
-      echo "  - ArgoCD Admin Password     : kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d && echo"
+    if kubectl --kubeconfig "$kubeconfig_file" get ns argocd >/dev/null 2>&1; then
+      if [[ -n "$lb_host" ]]; then
+        echo "  - ArgoCD UI (via Traefik)   : http://${lb_host}/argocd"
+      else
+        echo "  - ArgoCD UI (port-forward)  : kubectl --kubeconfig ${kubeconfig_file} port-forward svc/argocd-server -n argocd 8080:80"
+      fi
+      echo "  - ArgoCD Admin Password     : salvo em ${REPO_ROOT}/secrets"
     fi
-    if kubectl get ns defectdojo >/dev/null 2>&1; then
+    if kubectl --kubeconfig "$kubeconfig_file" get ns defectdojo >/dev/null 2>&1; then
       local dd_host=""
-      dd_host="$(kubectl get svc defectdojo-django -n defectdojo -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true)"
+      dd_host="$(kubectl --kubeconfig "$kubeconfig_file" get svc defectdojo-django -n defectdojo -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true)"
       if [[ -n "$dd_host" ]]; then
         echo "  - DefectDojo URL (NLB)      : http://${dd_host}"
+      elif [[ -n "$lb_host" ]]; then
+        echo "  - DefectDojo (via Traefik)  : http://${lb_host}/defectdojo"
       else
-        echo "  - DefectDojo (port-forward) : kubectl port-forward svc/defectdojo-django -n defectdojo 8081:80"
+        echo "  - DefectDojo (port-forward) : kubectl --kubeconfig ${kubeconfig_file} port-forward svc/defectdojo-django -n defectdojo 8081:80"
       fi
-      echo "  - DefectDojo Admin Password : kubectl -n defectdojo get secret defectdojo -o jsonpath='{.data.DD_ADMIN_PASSWORD}' | base64 -d && echo"
+      echo "  - DefectDojo Admin Password : salvo em ${REPO_ROOT}/secrets"
     fi
     echo ""
   fi

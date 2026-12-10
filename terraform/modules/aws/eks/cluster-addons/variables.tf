@@ -162,8 +162,8 @@ variable "defectdojo_chart_version" {
 
 variable "defectdojo_service_type" {
   type        = string
-  description = "Kubernetes Service type for defectdojo-django (LoadBalancer for CI ingestion or ClusterIP for port-forward)"
-  default     = "LoadBalancer"
+  description = "Kubernetes Service type for defectdojo-django (ClusterIP routed via Traefik /defectdojo by default; LoadBalancer optional)"
+  default     = "ClusterIP"
 }
 
 variable "defectdojo_host" {
