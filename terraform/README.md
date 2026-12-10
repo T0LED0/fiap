@@ -10,7 +10,7 @@ Este diretório contém o código de **Infraestrutura como Código (IaC)** compa
 | :--- | :--- | :--- | :--- |
 | **`vpc`** | AWS VPC + Subnets Multi-AZ + IGW (NAT Gateway opcional) | Cluster EKS & Bancos | 2 Subnets públicas (`kubernetes.io/role/elb=1`), 2 privadas (`internal-elb=1`), Route Tables e `enable_nat_gateway = false` por padrão no lab (economiza ~\$36.50/mês mantendo RDS e Redis 100% privados). |
 | **`security-groups`** | AWS Security Groups | EKS, RDS e Redis | Regras granulares entre EKS Nodes, PostgreSQL (5432) e Redis (6379). |
-| **`eks`** | Kubernetes + Managed Node Group (2× `t3a.medium`/`t3.medium` Spot) | Todos os 5 microsserviços | Cluster dinâmico `aws-fiap-fase3`, 2 nós Spot (~8 GiB RAM, ~\$0.02/h) e suporte a **IAM Roles dedicadas** ou **`LabRole`**. |
+| **`eks`** | Kubernetes + Managed Node Group (2× Free Tier Spot: `c7i-flex.large`/`m7i-flex.large`) | Todos os 5 microsserviços | Cluster dinâmico `aws-fiap-fase3`, 2 nós Spot elegíveis ao AWS Free Plan (descoberta dinâmica `free_tier_only = true`) e suporte a **IAM Roles dedicadas** ou **`LabRole`**. |
 | **`ecr`** | 5 Repositórios ECR (`IMMUTABLE` + Lifecycle `5` imagens) | Imagens Docker (CI) | 5 repositórios (`togglemaster/{auth,flag,targeting,evaluation,analytics}-service`) com `scan_on_push = true` e tags imutáveis (`v1.0.0-<sha>`). |
 | **`rds`** | 3x PostgreSQL 15 (`db.t4g.micro`, Free Tier, privado) | `auth`, `flag`, `targeting` | 3 instâncias relacionais isoladas (`auth_db`, `flags_db`, `targeting_db`) em subnets privadas (Graviton2, menor custo). |
 | **`elasticache`** | Redis 7 (`cache.t4g.micro`, Free Tier, privado) | `evaluation-service` | Cache em memória de sub-milissegundo (Graviton2, elegível ao Free Tier). |
