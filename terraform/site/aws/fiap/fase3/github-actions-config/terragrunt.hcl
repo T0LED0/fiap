@@ -24,10 +24,16 @@ dependency "cluster_addons" {
   }
 }
 
+locals {
+  env_gh_token = get_env("GITHUB_TOKEN", "")
+  cli_gh_token = local.env_gh_token != "" ? "" : trimspace(run_cmd("--terragrunt-quiet", "sh", "-c", "GITHUB_TOKEN='' GH_TOKEN='' gh auth token 2>/dev/null || true"))
+  github_token = local.env_gh_token != "" ? local.env_gh_token : local.cli_gh_token
+}
+
 inputs = {
   enable_github_sync = get_env("ENABLE_GITHUB_SYNC", "true") == "true"
   github_repository  = get_env("GITHUB_REPOSITORY", "T0LED0/fiap")
-  github_token       = get_env("GITHUB_TOKEN", "")
+  github_token       = local.github_token
   aws_region         = get_env("AWS_DEFAULT_REGION", "us-east-2")
 
   aws_role_to_assume    = dependency.github_oidc.outputs.github_actions_role_arn

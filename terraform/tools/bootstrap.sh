@@ -619,7 +619,7 @@ load_fiap_credentials() {
   # Carrega as variáveis AWS do .envrc
   # Suporta formatos: export VAR='valor', export VAR="valor", export VAR=valor
   info "Carregando credenciais de: ${FIAP_ENVRC}"
-  while IFS= read -r line; do
+  while IFS= read -r line || [ -n "$line" ]; do
     local clean_line
     clean_line="$(echo "$line" | sed 's/^[[:space:]]*export[[:space:]]*//')"
     [[ "$clean_line" =~ ^# ]] && continue
@@ -644,7 +644,7 @@ load_fiap_credentials() {
     return 1
   fi
 
-  [[ -z "${AWS_DEFAULT_REGION:-}" ]] && export AWS_DEFAULT_REGION="us-east-1"
+  [[ -z "${AWS_DEFAULT_REGION:-}" ]] && export AWS_DEFAULT_REGION="us-east-2"
 
   # Sincronizar credenciais no perfil default do AWS CLI (~/.aws/credentials)
   # para que o 'kubectl' funcione em qualquer pasta ou terminal

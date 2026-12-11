@@ -168,7 +168,7 @@ def main() -> int:
     services = [s.strip() for s in os.environ.get("SERVICES", "").split(",") if s.strip()]
     github_repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
     github_branch = os.environ.get("GITHUB_BRANCH", "master").strip()
-    auto_trigger = os.environ.get("AUTO_TRIGGER_CI", "true").strip().lower() == "true"
+    auto_trigger = os.environ.get("AUTO_TRIGGER_CI", "false").strip().lower() == "true"
     timeout_seconds = int(os.environ.get("WAIT_TIMEOUT_SECONDS", "900"))
 
     if not services:
@@ -205,9 +205,9 @@ def main() -> int:
 
     if not auto_trigger:
         log(
-            "WARN",
-            f"AUTO_TRIGGER_CI=false e servicos sem imagem no ECR: {', '.join(missing_services)}. "
-            "Prosseguindo sem disparar pipelines; execute os workflows CI manualmente para o ArgoCD ficar Healthy.",
+            "INFO",
+            f"Modo apresentacao/demo ativo (AUTO_TRIGGER_CI=false): pipelines de build NAO foram disparadas para {', '.join(missing_services)}. "
+            "Infraestrutura, credenciais e ArgoCD prontos; dispare os workflows CI manualmente no GitHub Actions durante a demonstracao.",
         )
         return 0
 

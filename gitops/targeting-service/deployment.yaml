@@ -8,6 +8,7 @@ metadata:
     app.kubernetes.io/part-of: togglemaster
 spec:
   replicas: 1
+  progressDeadlineSeconds: 3600
   selector:
     matchLabels:
       app: targeting-service
@@ -26,7 +27,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: targeting-service
-          image: 373778035354.dkr.ecr.us-east-2.amazonaws.com/togglemaster/targeting-service:v1.0.0-d3a0e16
+          image: 000000000000.dkr.ecr.us-east-2.amazonaws.com/togglemaster/targeting-service:v1.0.0-pending-ci
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 80

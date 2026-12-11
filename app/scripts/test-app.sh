@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# test-app.sh — Validação dos microsserviços ToggleMaster (Fase 2)
+# test-app.sh — Validação E2E dos microsserviços ToggleMaster (Fase 3)
 # =============================================================================
 # Testa o fluxo E2E através do Ingress Load Balancer do EKS ou host local.
 # =============================================================================
@@ -13,7 +13,29 @@ show_cmd() { echo -e "\033[0;36m\$ $*\033[0m"; }
 
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-2}"
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+SECRETS_FILE="${REPO_ROOT}/secrets"
+
+read_secrets_key() {
+  local key="$1"
+  [[ -f "$SECRETS_FILE" ]] || return 0
+  grep -m1 "^${key}=" "$SECRETS_FILE" 2>/dev/null | cut -d'=' -f2- || true
+}
+
+if [[ -z "${KUBECONFIG:-}" ]]; then
+  SECRET_KUBECONFIG="$(read_secrets_key KUBECONFIG)"
+  if [[ -n "$SECRET_KUBECONFIG" && -f "$SECRET_KUBECONFIG" ]]; then
+    export KUBECONFIG="$SECRET_KUBECONFIG"
+  elif [[ -f "${HOME}/.kube/aws-fiap-fase3" ]]; then
+    export KUBECONFIG="${HOME}/.kube/aws-fiap-fase3"
+  fi
+fi
+
 BASE_URL="${1:-}"
+if [[ -z "$BASE_URL" ]]; then
+  BASE_URL="$(read_secrets_key TRAEFIK_BASE_URL)"
+fi
 
 if [[ -z "$BASE_URL" ]]; then
   echo "[INFO] Buscando endereço do Load Balancer (Ingress / NLB) dinamicamente..."
@@ -53,7 +75,7 @@ fi
 BASE_URL="${BASE_URL%/}"
 
 echo "========================================="
-echo "   Testador E2E - ToggleMaster Fase 2   "
+echo "   Testador E2E - ToggleMaster Fase 3   "
 echo "========================================="
 echo "Target URL: $BASE_URL"
 echo ""
@@ -67,12 +89,17 @@ for i in $(seq 1 18); do
   sleep 5
 done
 
-# Obtém a MASTER_KEY dinamicamente do Secret do Kubernetes ou do AWS Secrets Manager
+# Obtém a MASTER_KEY dinamicamente do arquivo local ./secrets, do Secret do Kubernetes ou do AWS Secrets Manager
+if [[ -z "${MASTER_KEY:-}" ]]; then
+  MASTER_KEY="$(read_secrets_key MASTER_KEY)"
+fi
 if [[ -z "${MASTER_KEY:-}" ]]; then
   MASTER_KEY=$(kubectl get secret togglemaster-secrets -n togglemaster -o jsonpath='{.data.MASTER_KEY}' 2>/dev/null | base64 -d || true)
 fi
 if [[ -z "${MASTER_KEY:-}" ]]; then
-  MASTER_KEY=$(aws secretsmanager get-secret-value --secret-id fiap-fase2-togglemaster-secrets --region "$AWS_DEFAULT_REGION" --query SecretString --output text 2>/dev/null | grep -o '"MASTER_KEY":"[^"]*' | cut -d'"' -f4 || true)
+  VAULT_NAME="$(read_secrets_key SECRETS_MANAGER_VAULT)"
+  VAULT_NAME="${VAULT_NAME:-fiap-fase3-togglemaster-secrets}"
+  MASTER_KEY=$(aws secretsmanager get-secret-value --secret-id "$VAULT_NAME" --region "$AWS_DEFAULT_REGION" --query SecretString --output text 2>/dev/null | grep -o '"MASTER_KEY":"[^"]*' | cut -d'"' -f4 || true)
 fi
 if [[ -z "${MASTER_KEY:-}" ]]; then
   echo "❌ MASTER_KEY não definida no ambiente e não pôde ser lida do Secret 'togglemaster-secrets' nem do AWS Secrets Manager."

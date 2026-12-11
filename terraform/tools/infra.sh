@@ -298,14 +298,14 @@ load_aws_credentials() {
       -H "Authorization: Bearer ${GITHUB_TOKEN}" \
       -H "Accept: application/vnd.github+json" \
       "https://api.github.com/repos/${gh_repo}/actions/secrets/public-key" 2>/dev/null || echo "000")"
-    if [[ "$token_status" == "401" || "$token_status" == "403" ]]; then
-      warn "GITHUB_TOKEN do .envrc retornou HTTP ${token_status} para Actions Secrets em ${gh_repo} (faltam permissões Secrets/Variables/Actions: Read & Write)."
+    if [[ "$token_status" != "200" && "$token_status" != "000" ]]; then
+      warn "GITHUB_TOKEN do .envrc retornou HTTP ${token_status} para Actions Secrets em ${gh_repo} (faltam permissões Secrets/Variables: Read & Write)."
       if command -v gh &>/dev/null; then
         local gh_token
         gh_token="$(GITHUB_TOKEN="" GH_TOKEN="" gh auth token 2>/dev/null || true)"
         if [[ -n "$gh_token" ]]; then
           export GITHUB_TOKEN="$gh_token"
-          success "Usando automaticamente o token da sessão autenticada do GitHub CLI (gh) com escopo repo/workflow."
+          success "Usando automaticamente o token da sessão autenticada do GitHub CLI (gh) para sincronizar Secrets e Variables."
         fi
       fi
     fi
@@ -320,7 +320,7 @@ load_aws_credentials() {
 
   if [[ -z "${GITHUB_TOKEN:-}" && "$COMMAND" == "apply" ]]; then
     warn "GITHUB_TOKEN não está definido (nem há sessão ativa em 'gh auth login')."
-    warn "Sem GITHUB_TOKEN, o módulo 'github-actions-config' não criará os secrets no GitHub e o bootstrap Day-0 do 'argocd-apps' não poderá disparar as pipelines CI."
+    warn "Sem GITHUB_TOKEN, o módulo 'github-actions-config' não poderá sincronizar os Secrets e Variables no GitHub."
   fi
 }
 
@@ -559,6 +559,13 @@ PYEOF
   sqs_url="$(kubectl --kubeconfig "$kubeconfig_file" -n togglemaster get configmap togglemaster-config -o jsonpath='{.data.AWS_SQS_URL}' 2>/dev/null || true)"
   ddb_table="$(kubectl --kubeconfig "$kubeconfig_file" -n togglemaster get configmap togglemaster-config -o jsonpath='{.data.AWS_DYNAMODB_TABLE}' 2>/dev/null || true)"
 
+  local gh_repo gh_branch oidc_role_name oidc_role_arn
+  gh_repo="${GITHUB_REPOSITORY:-T0LED0/fiap}"
+  gh_branch="${GITHUB_BRANCH:-master}"
+  oidc_role_name="${ENVIRONMENT}-${STAGE}-github-actions-ecr-role"
+  oidc_role_arn="$(aws iam get-role --role-name "$oidc_role_name" --query 'Role.Arn' --output text 2>/dev/null || true)"
+  [[ "$oidc_role_arn" == "None" || "$oidc_role_arn" == "null" ]] && oidc_role_arn=""
+
   umask 077
   cat > "$secrets_file" <<EOF
 # =============================================================================
@@ -616,6 +623,13 @@ EVALUATE_API_URL=${lb_host:+http://${lb_host}/evaluate}
 ANALYTICS_SERVICE_BASE_URL=${lb_host:+http://${lb_host}/analytics-service}
 ANALYTICS_SERVICE_HEALTH=${lb_host:+http://${lb_host}/analytics-service/health}
 ANALYTICS_ALIAS_HEALTH=${lb_host:+http://${lb_host}/analytics/health}
+
+[GITHUB ACTIONS (OIDC & SECRETS SINCRONIZADOS)]
+GITHUB_REPOSITORY=${gh_repo}
+GITHUB_BRANCH=${gh_branch}
+AWS_ROLE_TO_ASSUME=${oidc_role_arn}
+GITHUB_SYNCED_SECRETS=AWS_ROLE_TO_ASSUME,DEFECTDOJO_URL,DEFECTDOJO_API_KEY
+GITHUB_SYNCED_VARIABLES=AWS_REGION,EKS_BASE_URL
 
 [CREDENCIAIS DAS APLICACOES (AWS SECRETS MANAGER)]
 MASTER_KEY=${master_key}
@@ -835,6 +849,11 @@ run_terragrunt() {
         echo "  - DefectDojo (port-forward) : kubectl --kubeconfig ${kubeconfig_file} port-forward svc/defectdojo-django -n defectdojo 8081:80"
       fi
       echo "  - DefectDojo Admin Password : salvo em ${REPO_ROOT}/secrets"
+    fi
+    echo "  - GitHub Actions Secrets    : sincronizados automaticamente em ${GITHUB_REPOSITORY:-T0LED0/fiap} (AWS_ROLE_TO_ASSUME, DEFECTDOJO_URL, DEFECTDOJO_API_KEY, AWS_REGION, EKS_BASE_URL)"
+    if [[ "${AUTO_TRIGGER_CI:-false}" != "true" ]]; then
+      echo "  - Pipelines de Build (CI)   : NÃO disparadas automaticamente (AUTO_TRIGGER_CI=false — ambiente limpo para o vídeo)"
+      echo "  - Disparar builds na demo   : for s in auth flag targeting evaluation analytics; do gh workflow run ci-\${s}-service.yml -R ${GITHUB_REPOSITORY:-T0LED0/fiap} --ref ${GITHUB_BRANCH:-master}; done"
     fi
     echo ""
   fi

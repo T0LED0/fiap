@@ -26,9 +26,10 @@ export GITOPS_REPO_URL='https://github.com/T0LED0/fiap.git'
 export GITOPS_TARGET_REVISION='master'
 export ARGOCD_SERVICE_TYPE='ClusterIP'
 
-# Fase 3 — Bootstrap Day-0 (dispara CI automaticamente se ECR estiver vazio antes do sync ArgoCD)
-export AUTO_TRIGGER_CI='true'
+# Fase 3 — Bootstrap Day-0 (false = sobe infra/credenciais/ArgoCD limpos sem disparar pipelines de build das imagens)
+export AUTO_TRIGGER_CI='false'
 export CI_WAIT_TIMEOUT_SECONDS='900'
+export ENABLE_GITHUB_SYNC='true'
 
 # FinOps Lab/Demo — NAT Gateway opcional (false economiza ~$36.50/mes rodando worker nodes nas subnets publicas; RDS/Redis seguem privados)
 export ENABLE_NAT_GATEWAY='false'

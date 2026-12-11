@@ -101,7 +101,7 @@ variable "configured_github_secrets" {
 variable "auto_trigger_ci" {
   type        = bool
   description = "Automatically trigger missing microservice CI workflows and wait for ECR push + GitOps bump before ArgoCD sync"
-  default     = true
+  default     = false
 }
 
 variable "ci_wait_timeout_seconds" {

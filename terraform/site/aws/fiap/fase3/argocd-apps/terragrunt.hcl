@@ -70,6 +70,6 @@ inputs = {
   github_repository         = get_env("GITHUB_REPOSITORY", "T0LED0/fiap")
   github_token              = get_env("GITHUB_TOKEN", "")
   configured_github_secrets = dependency.github_actions_config.outputs.configured_secrets
-  auto_trigger_ci           = get_env("AUTO_TRIGGER_CI", "true") == "true"
+  auto_trigger_ci           = get_env("AUTO_TRIGGER_CI", "false") == "true"
   ci_wait_timeout_seconds   = tonumber(get_env("CI_WAIT_TIMEOUT_SECONDS", "900"))
 }

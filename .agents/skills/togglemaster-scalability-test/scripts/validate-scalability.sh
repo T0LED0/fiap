@@ -10,6 +10,14 @@ if [ -f "${REPO_ROOT}/terraform/site/aws/fiap/.envrc" ]; then
     export AWS_SECRET_ACCESS_KEY=$(grep 'AWS_SECRET_ACCESS_KEY=' "${REPO_ROOT}/terraform/site/aws/fiap/.envrc" | cut -d'=' -f2- | tr -d "'" | tr -d '"')
     export AWS_DEFAULT_REGION=$(grep 'AWS_DEFAULT_REGION=' "${REPO_ROOT}/terraform/site/aws/fiap/.envrc" | cut -d'=' -f2- | tr -d "'" | tr -d '"')
 fi
+if [ -z "${KUBECONFIG:-}" ]; then
+    SECRET_KUBECONFIG=$(grep -m1 '^KUBECONFIG=' "${REPO_ROOT}/secrets" 2>/dev/null | cut -d'=' -f2- || true)
+    if [ -n "$SECRET_KUBECONFIG" ] && [ -f "$SECRET_KUBECONFIG" ]; then
+        export KUBECONFIG="$SECRET_KUBECONFIG"
+    elif [ -f "${HOME}/.kube/aws-fiap-fase3" ]; then
+        export KUBECONFIG="${HOME}/.kube/aws-fiap-fase3"
+    fi
+fi
 
 echo "======================================================="
 echo "⚡ Validador de Escalabilidade e Resiliência (HPA/KEDA)"
