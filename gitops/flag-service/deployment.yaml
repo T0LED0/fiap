@@ -27,7 +27,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: flag-service
-          image: 373778035354.dkr.ecr.us-east-2.amazonaws.com/togglemaster/flag-service:v1.0.0-1b95bac
+          image: 373778035354.dkr.ecr.us-east-2.amazonaws.com/togglemaster/flag-service:v1.0.0-dad1581
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 80
