@@ -1,0 +1,108 @@
+diff --git a/app/evaluation-service/Dockerfile b/app/evaluation-service/Dockerfile
+index 72855d7..43c6b9d 100644
+--- a/app/evaluation-service/Dockerfile
++++ b/app/evaluation-service/Dockerfile
+@@ -1,5 +1,5 @@
+ # Estágio 1: Build da aplicação Go (cross-compile nativo sem emulação QEMU)
+-FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine AS builder
++FROM --platform=$BUILDPLATFORM golang:1.23.12-alpine AS builder
+ ARG TARGETOS
+ ARG TARGETARCH
+ 
+@@ -16,13 +16,12 @@ COPY . .
+ RUN go mod tidy && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -ldflags="-s -w" -o /app/server .
+ 
+ # Estágio 2: Imagem final enxuta e segura (sem compilador em runtime)
+-FROM alpine:3.24.4
++FROM alpine:3.20.10
+ 
+ WORKDIR /app
+ 
+ # Criação de usuário não-root para segurança
+-RUN apk --no-cache upgrade && \
+-    apk --no-cache add ca-certificates tzdata wget && \
++RUN apk --no-cache add ca-certificates tzdata wget && \
+     addgroup -g 10001 -S nonroot && \
+     adduser -u 10001 -S nonroot -G nonroot
+ 
+diff --git a/app/evaluation-service/evaluator.go b/app/evaluation-service/evaluator.go
+index 1fd6ed1..7598310 100644
+--- a/app/evaluation-service/evaluator.go
++++ b/app/evaluation-service/evaluator.go
+@@ -8,7 +8,6 @@ import (
+ 	"io"
+ 	"log"
+ 	"net/http"
+-	"net/url"
+ 	"os"
+ 	"sync"
+ 	"time"
+@@ -93,10 +92,10 @@ func (a *App) fetchFromServices(flagName string) (*CombinedFlagInfo, error) {
+ }
+ 
+ func (a *App) fetchFlag(flagName string) (*Flag, error) {
+-	targetURL := fmt.Sprintf("%s/flags/%s", a.FlagServiceURL, url.PathEscape(flagName))
++	url := fmt.Sprintf("%s/flags/%s", a.FlagServiceURL, flagName)
+ 
+ 	apiKey := os.Getenv("SERVICE_API_KEY")
+-	req, err := http.NewRequest(http.MethodGet, targetURL, nil) // #nosec G704 -- URL base vem de configuracao interna FLAG_SERVICE_URL e flagName e escapado
++	req, err := http.NewRequest(http.MethodGet, url, nil)
+ 	if err != nil {
+ 		return nil, fmt.Errorf("erro ao criar requisição para flag-service: %w", err)
+ 	}
+@@ -128,9 +127,9 @@ func (a *App) fetchFlag(flagName string) (*Flag, error) {
+ }
+ 
+ func (a *App) fetchRule(flagName string) (*TargetingRule, error) {
+-	targetURL := fmt.Sprintf("%s/rules/%s", a.TargetingServiceURL, url.PathEscape(flagName))
++	url := fmt.Sprintf("%s/rules/%s", a.TargetingServiceURL, flagName)
+ 	apiKey := os.Getenv("SERVICE_API_KEY")
+-	req, err := http.NewRequest(http.MethodGet, targetURL, nil) // #nosec G704 -- URL base vem de configuracao interna TARGETING_SERVICE_URL e flagName e escapado
++	req, err := http.NewRequest(http.MethodGet, url, nil)
+ 	if err != nil {
+ 		return nil, fmt.Errorf("erro ao criar requisição para targeting-service: %w", err)
+ 	}
+diff --git a/app/evaluation-service/go.mod b/app/evaluation-service/go.mod
+index 127ba49..d6179d6 100644
+--- a/app/evaluation-service/go.mod
++++ b/app/evaluation-service/go.mod
+@@ -1,6 +1,6 @@
+ module evaluation-service
+ 
+-go 1.26.0
++go 1.21
+ 
+ require (
+ 	github.com/aws/aws-sdk-go v1.51.10
+@@ -14,6 +14,6 @@ require (
+ 	github.com/dgryski/go-rendezvous v0.0.0-20200823014737-9f7001d12a5f // indirect
+ 	github.com/jmespath/go-jmespath v0.4.0 // indirect
+ 	github.com/onsi/gomega v1.27.6 // indirect
+-	golang.org/x/net v0.64.0 // indirect
+-	golang.org/x/sys v0.50.0 // indirect
++	golang.org/x/net v0.21.0 // indirect
++	golang.org/x/sys v0.17.0 // indirect
+ )
+diff --git a/app/evaluation-service/go.sum b/app/evaluation-service/go.sum
+index 148457a..99fc927 100644
+--- a/app/evaluation-service/go.sum
++++ b/app/evaluation-service/go.sum
+@@ -28,12 +28,12 @@ github.com/onsi/gomega v1.27.6/go.mod h1:PIQNjfQwkP3aQAH7lf7j87O/5FiNr+ZR8+ipb+q
+ github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=
+ github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
+ github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+wExME=
+-golang.org/x/net v0.64.0 h1:53ifrhEzp+ONK30skBCpjs0ucZyn/eIpWUhqQQjrFNM=
+-golang.org/x/net v0.64.0/go.mod h1:gOcQcV4PHo2QhD63hJ2d6hB5KrznRWNqYXmFsfIVSWc=
+-golang.org/x/sys v0.50.0 h1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=
+-golang.org/x/sys v0.50.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
+-golang.org/x/text v0.44.0 h1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj/iByGW9GGo=
+-golang.org/x/text v0.44.0/go.mod h1:S4FR1waQ9LbjQTls97SyRjDaUUVkaM+cXwwuG/G+MwY=
++golang.org/x/net v0.21.0 h1:AQyQV4dYCvJ7vGmJyKki9+PBdyvhkSd8EIx/qb0AYv4=
++golang.org/x/net v0.21.0/go.mod h1:bIjVDfnllIU7BJ2DNgfnXvpSvtn8VRwhlsaeUTyUS44=
++golang.org/x/sys v0.17.0 h1:25cE3gD+tdBA7lp7QfhuV+rJiE9YXTcS3VG1SqssI/Y=
++golang.org/x/sys v0.17.0/go.mod h1:/VUhepiaJMQUp4+oa/7Zr1D23ma6VTLIYjOOTFZPUcA=
++golang.org/x/text v0.14.0 h1:ScX5w1eTa3QqT8oi6+ziP7dTV1S2+ALU0bI+0zXKWiQ=
++golang.org/x/text v0.14.0/go.mod h1:18ZOQIKpY8NJVqYksKHtTdi31H5itFRjB5/qKTNYzSU=
+ gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405/go.mod h1:Co6ibVJAznAaIkqp8huTwlJQCZ016jof/cbN4VW5Yz0=
+ gopkg.in/tomb.v1 v1.0.0-20141024135613-dd632973f1e7 h1:uRGJdciOHaEIrze2W8Q3AKkepLTh2hOroT7a+7czfdQ=
+ gopkg.in/tomb.v1 v1.0.0-20141024135613-dd632973f1e7/go.mod h1:dt/ZhP58zS4L8KSrWDmTeBkI65Dw0HsyUHuEVlX15mw=

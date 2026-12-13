@@ -11,13 +11,9 @@ FROM python:3.11.17-slim
 
 WORKDIR /app
 
-RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
     && rm -rf /var/lib/apt/lists/* \
-    && pip uninstall -y pip wheel setuptools \
-    && rm -rf /usr/local/lib/python3.11/site-packages/pip* \
-              /usr/local/lib/python3.11/site-packages/wheel* \
-              /usr/local/lib/python3.11/site-packages/setuptools* \
-              /usr/local/lib/python3.11/ensurepip \
     && groupadd -g 10001 appuser \
     && useradd -u 10001 -g 10001 --create-home --shell /bin/bash appuser
 
@@ -33,9 +29,9 @@ ENV PYTHONUNBUFFERED=1 \
 
 EXPOSE 80
 
-# Healthcheck em conformidade com Trivy DS-0026 (sem dependência de curl)
+# Healthcheck em conformidade com Trivy DS-0026
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD ["python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:80/health', timeout=2)"]
+  CMD ["curl", "-f", "http://localhost:80/health"]
 
 USER 10001:10001
 

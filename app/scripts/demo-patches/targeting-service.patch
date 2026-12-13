@@ -1,0 +1,67 @@
+diff --git a/app/targeting-service/Dockerfile b/app/targeting-service/Dockerfile
+index 1d0f300..685d806 100644
+--- a/app/targeting-service/Dockerfile
++++ b/app/targeting-service/Dockerfile
+@@ -11,13 +11,9 @@ FROM python:3.11.17-slim
+ 
+ WORKDIR /app
+ 
+-RUN apt-get update && apt-get upgrade -y --no-install-recommends \
++RUN apt-get update && apt-get install -y --no-install-recommends \
++    curl \
+     && rm -rf /var/lib/apt/lists/* \
+-    && pip uninstall -y pip wheel setuptools \
+-    && rm -rf /usr/local/lib/python3.11/site-packages/pip* \
+-              /usr/local/lib/python3.11/site-packages/wheel* \
+-              /usr/local/lib/python3.11/site-packages/setuptools* \
+-              /usr/local/lib/python3.11/ensurepip \
+     && groupadd -g 10001 appuser \
+     && useradd -u 10001 -g 10001 --create-home --shell /bin/bash appuser
+ 
+@@ -33,9 +29,9 @@ ENV PYTHONUNBUFFERED=1 \
+ 
+ EXPOSE 80
+ 
+-# Healthcheck em conformidade com Trivy DS-0026 (sem dependência de curl)
++# Healthcheck em conformidade com Trivy DS-0026
+ HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+-  CMD ["python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:80/health', timeout=2)"]
++  CMD ["curl", "-f", "http://localhost:80/health"]
+ 
+ USER 10001:10001
+ 
+diff --git a/app/targeting-service/app.py b/app/targeting-service/app.py
+index 02924ab..2aab6e7 100644
+--- a/app/targeting-service/app.py
++++ b/app/targeting-service/app.py
+@@ -74,19 +74,6 @@ def require_auth(func):
+     return decorated
+ 
+ 
+-@app.after_request
+-def add_security_headers(response):
+-    response.headers["X-Content-Type-Options"] = "nosniff"
+-    response.headers["X-Frame-Options"] = "DENY"
+-    response.headers["Content-Security-Policy"] = (
+-        "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+-    )
+-    response.headers["Cache-Control"] = "no-store"
+-    response.headers["Referrer-Policy"] = "no-referrer"
+-    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+-    return response
+-
+-
+ @app.route("/health")
+ def health():
+     return jsonify({"status": "ok"})
+diff --git a/app/targeting-service/requirements.txt b/app/targeting-service/requirements.txt
+--- a/app/targeting-service/requirements.txt
++++ b/app/targeting-service/requirements.txt
+@@ -1,5 +1,5 @@
+-Flask>=3.0.3
+-Werkzeug>=3.0.6
++Flask==2.2.2
++Werkzeug>=2.2.2,<3.0
+ psycopg2-binary>=2.9.9
+ gunicorn>=22.0.0
+ python-dotenv>=1.0.0
