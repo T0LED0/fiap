@@ -139,7 +139,7 @@ variable "traefik_chart_version" {
 variable "argocd_chart_version" {
   type        = string
   description = "Helm chart version for argo-cd"
-  default     = "7.8.2"
+  default     = "7.8.28"
 }
 
 variable "enable_defectdojo" {

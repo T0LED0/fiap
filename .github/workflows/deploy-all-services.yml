@@ -1,0 +1,69 @@
+name: Deploy All Services (Manual Bootstrap)
+
+on:
+  workflow_dispatch:
+    inputs:
+      services:
+        description: 'Serviços: "all" ou lista separada por vírgula (auth,flag,targeting,evaluation,analytics)'
+        required: true
+        default: "all"
+        type: string
+      ref:
+        description: "Branch alvo para build, push no ECR e atualização GitOps"
+        required: true
+        default: "master"
+        type: string
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  dispatch-all:
+    name: Dispatch Microservices CI & Deploy Pipelines
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger CI/CD workflows for selected services
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_SERVICES: ${{ inputs.services }}
+          TARGET_REF: ${{ inputs.ref }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          ALL_SERVICES=(auth flag targeting evaluation analytics)
+
+          if [[ "${INPUT_SERVICES}" == "all" || -z "${INPUT_SERVICES}" ]]; then
+            SELECTED=("${ALL_SERVICES[@]}")
+          else
+            IFS=',' read -ra SELECTED <<< "${INPUT_SERVICES// /}"
+          fi
+
+          {
+            echo "## Deploy Inicial — Pipelines Disparadas"
+            echo ""
+            echo "- **Repositório:** \`${REPO}\`"
+            echo "- **Branch:** \`${TARGET_REF}\`"
+            echo ""
+            echo "| Serviço | Workflow | Status |"
+            echo "| :--- | :--- | :--- |"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+          for svc in "${SELECTED[@]}"; do
+            case "${svc}" in
+              auth|flag|targeting|evaluation|analytics) ;;
+              *)
+                echo "::error::Serviço inválido: '${svc}'. Valores aceitos: auth, flag, targeting, evaluation, analytics."
+                exit 1
+                ;;
+            esac
+
+            workflow="ci-${svc}-service.yml"
+            echo "Disparando ${workflow} na branch ${TARGET_REF}..."
+            gh workflow run "${workflow}" --repo "${REPO}" --ref "${TARGET_REF}"
+            echo "| \`${svc}-service\` | \`${workflow}\` | Disparado |" >> "${GITHUB_STEP_SUMMARY}"
+            sleep 2
+          done
+
+          echo "Todas as pipelines foram disparadas com sucesso."
